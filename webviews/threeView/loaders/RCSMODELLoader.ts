@@ -10,7 +10,7 @@ import { RcsModel, RcsModelIBO, RcsModelMaterial, RcsModelMesh1, RcsModelMesh5, 
 import { RcsModelPS5, RcsModelPS5Material } from "@core/formats/rcs/rcsmodel_ps5";
 import type { RcsRenderState } from "@core/formats/rcs/rcsmodel_ps3";
 import { World } from "../worlds";
-import { createMaterial, setEnvSettings, GENERATED_NAMES, ONLY_GENERATED_MATERIALS } from "../materials/rcs";
+import { createMaterial, setEnvSettings, GENERATED_NAMES, ONLY_GENERATED_MATERIALS, resolveMaterialName } from "../materials/rcs";
 import { rcsHash } from "@core/formats/rcs/ids";
 import { channelSlot } from "../materials/rcs/_channels";
 import { Stride, StreamKind, streamKind, streamComponents } from "@core/formats/rcs/ids";
@@ -118,7 +118,7 @@ class RcsMaterial {
 
   get basename(): string {
     const list = this.rcsMaterial.filename.split("/");
-    return list[list.length - 1];
+    return resolveMaterialName(list[list.length - 1]);
   }
 
   /**

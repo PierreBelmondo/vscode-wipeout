@@ -1062,6 +1062,22 @@ if (USE_GENERATED_MATERIALS) {
   for (const factory of GENERATED) FACTORIES_BY_HASH.set(rcsHash(factory.name), factory);
 }
 
+/**
+ * The factory name a model's material reference resolves to.
+ *
+ * HD Fury models name a material by its file -- `lambertzeroalpha.rcsmaterial`
+ * -- but WipEout HD models carry the authored name, `lambertZeroAlpha`, with no
+ * extension and in whatever case it was typed. Match it the way the files are
+ * opened: case-insensitively, with or without the extension. A name with no
+ * factory is returned unchanged.
+ */
+const FACTORY_NAMES = new Map<string, string>(
+  [...FACTORIES_BY_HASH.values()].map((f) => [f.name.toLowerCase().replace(/\.rcsmaterial$/, ""), f.name])
+);
+export function resolveMaterialName(name: string): string {
+  return FACTORY_NAMES.get(name.toLowerCase().replace(/\.rcsmaterial$/, "")) ?? name;
+}
+
 /** The material names running generated shaders, for the loader's debug view. */
 export const GENERATED_NAMES: ReadonlySet<string> = new Set(GENERATED.map((f) => f.name));
 
