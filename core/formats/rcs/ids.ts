@@ -105,28 +105,36 @@ export function rcsHash(name: string): number {
 /**
  * How many components the decoder pushes per vertex for a stride type.
  *
- * The VBO decode writes a different number of floats per element depending on
- * the stride's encoding -- 3 for a packed int16 position, 2 for a float16 UV
- * pair, 4 for a colour -- and a consumer building a THREE.BufferAttribute needs
- * that count to set itemSize. Reading it back from `values.length / vertexCount`
- * works but breaks on an empty stream, so it is stated here beside the ids.
+ * The type byte is <component count><RSX vertex type> in its two nibbles:
+ * 0x23 = 2xF16, 0x35 = 3xS16, 0x44 = 4xUB. So the count is the high nibble,
+ * except for CMP (RSX type 6), whose ONE component packs x, y and z into 32
+ * bits and decodes to three: 0x16 is a normal.
  *
- * Returns 0 for a type the decoder does not handle, which is how a caller can
- * tell "no data" from "one component".
+ * A consumer building a THREE.BufferAttribute needs that count for itemSize.
+ * Reading it back from `values.length / vertexCount` works but breaks on an
+ * empty stream, so it is stated here beside the ids.
  */
 export function streamComponents(type: number): number {
-  switch (type) {
-    case 0x23: // float16 pair (UV)
-      return 2;
-    case 0x16: // packed signed 10/11/11 (normal)
-    case 0x35: // int16 triple (position)
-      return 3;
-    case 0x22: // float16 quad
-    case 0x42: // float32 quad
-    case 0x43: // uint8 quad
-    case 0x44: // uint8 quad, colour or tangent
-      return 4;
-    default:
-      return 0;
-  }
+  return (type & 0xf) === RsxType.CMP ? 3 : type >> 4;
+}
+
+/**
+ * RSX vertex element types: the LOW nibble of a stride type (libgcm's
+ * CELL_GCM_VERTEX_*). The high nibble is how many elements a vertex has.
+ */
+export const enum RsxType {
+  /** int16, normalised to [-1, 1]. */
+  S1 = 1,
+  /** float32. */
+  F = 2,
+  /** float16. */
+  SF = 3,
+  /** uint8, normalised to [0, 1]. */
+  UB = 4,
+  /** int16, as is. */
+  S32K = 5,
+  /** x, y, z packed 11/11/10 into one 32-bit element. */
+  CMP = 6,
+  /** uint8, as is. */
+  UB256 = 7,
 }

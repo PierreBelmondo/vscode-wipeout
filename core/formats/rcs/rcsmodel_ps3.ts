@@ -1,5 +1,5 @@
 import { BufferRange } from "@core/utils/range";
-import { Stride } from "./ids";
+import { RsxType, Stride } from "./ids";
 import { GTF } from "@core/formats/gtf";
 import { vec4 } from "gl-matrix";
 
@@ -61,7 +61,15 @@ class RcsModelObjectHeader {
   position = [0, 0, 0, 0];
   scale = [1, 1, 1, 1];
 
-  static load(range: BufferRange): RcsModelObjectHeader {
+  /**
+   * Bytes before the mesh header. WipEout HD (version 4) objects end at the
+   * sentinel pair; HD Fury (version 10) adds the position and scale vectors.
+   */
+  static size(version: number): number {
+    return version <= 4 ? 48 : 80;
+  }
+
+  static load(range: BufferRange, version: number): RcsModelObjectHeader {
     let ret = new RcsModelObjectHeader();
     ret.range = range.slice(0, 80);
 
@@ -79,6 +87,8 @@ class RcsModelObjectHeader {
     ret.unknown8 = ret.range.getUint32(36);
     ret.ffffffff = ret.range.getUint32(40);
     ret.OOOOOOOO = ret.range.getUint32(44);
+    // Version 4 stores vertices in world units: identity transform.
+    if (version <= 4) return ret;
     ret.position = [ret.range.getFloat32(48), ret.range.getFloat32(52), ret.range.getFloat32(56), ret.range.getFloat32(60)];
     ret.scale = [ret.range.getFloat32(64), ret.range.getFloat32(68), ret.range.getFloat32(72), ret.range.getFloat32(76)];
 
@@ -172,18 +182,19 @@ export class RcsModelObject {
    */
   parts = [] as RcsModelPart[];
 
-  static load(range: BufferRange): RcsModelObject {
+  static load(range: BufferRange, version: number): RcsModelObject {
     let ret = new RcsModelObject();
     ret.range = range.slice(0, 80);
-    ret.header = RcsModelObjectHeader.load(ret.range);
+    ret.header = RcsModelObjectHeader.load(ret.range, version);
     ret.range.end = ret.header.part_table_offset;
 
+    const meshAt = RcsModelObjectHeader.size(version);
     switch (ret.header.type) {
       case 1:
-        ret.mesh = RcsModelMesh1.load(range.slice(80));
+        ret.mesh = RcsModelMesh1.load(range.slice(meshAt), version);
         break;
       case 5:
-        ret.mesh = RcsModelMesh5.load(range.slice(80));
+        ret.mesh = RcsModelMesh5.load(range.slice(meshAt));
         break;
       default:
         console.warn(`unexpect object type ${ret.header.type}`);
@@ -242,7 +253,7 @@ export class RcsModelMeshInfo {
   align = 0;
   strides = [] as StrideInfo[];
 
-  static load(range: BufferRange): RcsModelMeshInfo {
+  static load(range: BufferRange, version = 10): RcsModelMeshInfo {
     const id2name = {
       0xb9d31b0a: "position",
       0xde7a971b: "normal",
@@ -318,6 +329,10 @@ export class RcsModelMeshInfo {
         type: ret.range.getUint8(4 + 8 * i + 6),
         offset: ret.range.getUint8(4 + 8 * i + 7),
       };
+      // Version 4 keeps the component count in byte 5 and the bare RSX type in
+      // byte 6; version 10 packs both into byte 6 as <count><type>. Fold the
+      // former into the latter so one decoder reads both.
+      if (version <= 4) info.type = (info.align << 4) | info.type;
       ret.strides.push(info);
     }
     return ret;
@@ -336,7 +351,7 @@ export class RcsModelMesh1 {
   vbo = new RcsModelVBO();
   ibo = new RcsModelIBO();
 
-  static load(range: BufferRange): RcsModelMesh1 {
+  static load(range: BufferRange, version: number): RcsModelMesh1 {
     let ret = new RcsModelMesh1();
     ret.range = range.slice(0, 16);
     ret.info_offset = ret.range.getUint32(0);
@@ -344,7 +359,7 @@ export class RcsModelMesh1 {
     ret.ibo_count = ret.range.getUint32(8);
     ret.ibo_offset = ret.range.getUint32(12);
 
-    ret.info = RcsModelMeshInfo.load(ret.getMeshInfoRange());
+    ret.info = RcsModelMeshInfo.load(ret.getMeshInfoRange(), version);
     ret.ibo = RcsModelIBO.load(ret.getVertexIndexRange(), ret.ibo_count);
     ret.vbo = RcsModelVBO.load(ret.getVertexBufferRange(), ret.info, ret.ibo.max + 1);
     return ret;
@@ -422,7 +437,11 @@ export class RcsModelSubmesh {
     ret.vbo_offset = ret.range.getUint32(24);
 
     ret.ibo = RcsModelIBO.load(ret.getVertexIndexRange(), ret.ibo_count);
-    ret.vbo = RcsModelVBO.load(ret.getVertexBufferRange(), info, ret.vbo_count);
+    // vbo_count is padded (120 where the indices reach 114) and the padding is
+    // not stored: decoding it reads into the index buffer, and past the end of
+    // the file on track_reversed's last submesh. Decode what the indices use,
+    // as Mesh1 does -- across HD Fury that never exceeds vbo_count.
+    ret.vbo = RcsModelVBO.load(ret.getVertexBufferRange(), info, ret.ibo.max + 1);
 
     return ret;
   }
@@ -468,12 +487,85 @@ export class RcsModelVBO {
     ret.range = range.slice(0, count * info.align);
 
     for (const stride of info.strides) {
-      let values: number[] = [];
+      // <element count><RSX element type>, one per nibble: 0x23 is two
+      // float16, 0x35 three int16, 0x16 one CMP. See RsxType.
+      const elements = stride.type >> 4;
+      const read = RcsModelVBO.element(ret.range, stride.type & 0xf);
+      if (!read) {
+        console.warn(`Unexpected stride type: 0x${stride.type.toString(16)}`);
+        continue;
+      }
+      const values: number[] = [];
+      for (let i = 0; i < count; i++) {
+        let at = i * info.align + stride.offset;
+        for (let e = 0; e < elements; e++) at += read(at, values);
+      }
+      if (values.length == 0) continue;
 
-      if (stride.type == 0x16) {
-        // Packed normal: RSX CMP (X11Y11Z10N) -- x in the LOW 11 bits, y in
-        // the middle 11, z in the top 10. Each field is two's complement and
-        // scales by its own half range.
+      ret.attributes[stride.name] = values;
+      ret.byId.set(stride.id, values);
+      ret.strideById.set(stride.id, stride);
+    }
+    return ret;
+  }
+
+  has(name: string) {
+    return this.attributes.hasOwnProperty(name);
+  }
+
+  /**
+   * A reader for one element of an RSX type: pushes its value(s) and returns
+   * its size in bytes. Undefined for a type the RSX does not have.
+   */
+  private static element(range: BufferRange, type: number): ((at: number, out: number[]) => number) | undefined {
+    switch (type) {
+      case RsxType.S1:
+        return (at, out) => (out.push(range.getInt16(at) / 32767.0), 2);
+      case RsxType.F:
+        // float32. WipEout HD (version 4) stores position, uv and colour
+        // this way. 0x22 was once read as four halves, which was noise
+        // (Fury's pvs_blocker Uv1: -24288, 312.25); as two floats it is a
+        // [0, 1] uv pair.
+        return (at, out) => (out.push(range.getFloat32(at)), 4);
+      case RsxType.SF:
+        // float16. 0x43 is FOUR halves, 8 bytes -- not four bytes.
+        //
+        // Two wrong reads of 0x43 preceded this one, each half-plausible: as
+        // raw u8 the values spanned 0..255 and nitro_perspex's canopy tiled
+        // its textures into dense noise; normalised by 255 they became bounded
+        // garbage that flattened 2rocksandblend's terrain UVs to [0, 1]. As
+        // f16 the stream reads exactly as designed: xy is the tiled detail uv
+        // (vineta_k's terrain runs to +-12), zw the [0, 1] blend-mask uv.
+        //
+        // WipEout HD's 0x33 normals and tangents are three halves padded to 8
+        // bytes; the stride offsets skip the padding.
+        return (at, out) => (out.push(range.getFloat16(at)), 2);
+      case RsxType.UB:
+        // uint8 normalised to [0, 1] -- exactly as RSX delivers it, for
+        // colours AND tangents alike.
+        //
+        // A signed pre-unpack for tangents (`v * 2 - 1`) used to live here,
+        // compensating for the shader-side `MAD v2, c464.x, -c464.y` whose
+        // constants the viewer never fed. Those constants turn out to be
+        // embedded in each vertex program's own preamble -- slot 464 =
+        // (2, 1, 0, 0); see sho_vp_defaults_parse in rcsdump -- and now reach
+        // the bank, so the shader unpacks its own data the way the hardware
+        // ran it. Pre-unpacked input would be unpacked TWICE.
+        //
+        // That also settles the w handedness the pre-unpack used to guess at:
+        // raw w = 0 through the shader's own `w * 2 - 1` is -1, full stop. The
+        // earlier "0 selects the right-handed frame" reading was measured while
+        // the packed-NORMAL decode still had its x and z fields swapped, and
+        // was that bug's compensating error.
+        return (at, out) => (out.push(range.getUint8(at) / 255.0), 1);
+      case RsxType.S32K:
+        // int16 as is: Fury's 0x35 position, which the shader scales by
+        // positionScale and offsets by positionBias.
+        return (at, out) => (out.push(range.getInt16(at)), 2);
+      case RsxType.CMP:
+        // Packed normal: X11Y11Z10 -- x in the LOW 11 bits, y in the middle
+        // 11, z in the top 10. Each field is two's complement and scales by
+        // its own half range.
         //
         // Two wrong layouts preceded this one, and each survived the test used
         // on it:
@@ -489,121 +581,21 @@ export class RcsModelVBO {
         //    black as the sun rose. Face-vs-vertex alignment on a picked wall
         //    read 0.37 where a correct decode reads ~1; that mid-range value
         //    is the swap's signature (pure inversion reads -1).
-        const signExtend = (value: number, bits: number) => (value << (32 - bits)) >> (32 - bits);
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          const u = ret.range.getUint32(offset + 0);
-          const x = signExtend((u >>> 0) & 0x7ff, 11) / 1023.0;
-          const y = signExtend((u >>> 11) & 0x7ff, 11) / 1023.0;
-          const z = signExtend((u >>> 22) & 0x3ff, 10) / 511.0;
-          values.push(x, y, z);
-        }
-      }
-
-      if (stride.type == 0x22) {
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          const r = ret.range.getFloat16(offset + 0);
-          const g = ret.range.getFloat16(offset + 2);
-          const b = ret.range.getFloat16(offset + 4);
-          const a = ret.range.getFloat16(offset + 6);
-          values.push(r, g, b, a);
-        }
-      }
-      if (stride.type == 0x23) {
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          const u = ret.range.getFloat16(offset + 0);
-          const v = ret.range.getFloat16(offset + 2);
-          values.push(u, v);
-        }
-      }
-      if (stride.type == 0x35) {
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          const x = ret.range.getInt16(offset + 0);
-          const y = ret.range.getInt16(offset + 2);
-          const z = ret.range.getInt16(offset + 4);
-          values.push(x, y, z);
-        }
-      }
-      if (stride.type == 0x42) {
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          // 16 bytes ???
-          const r = ret.range.getFloat32(offset + 0);
-          const g = ret.range.getFloat32(offset + 4);
-          const b = ret.range.getFloat32(offset + 8);
-          const a = ret.range.getFloat32(offset + 12);
-          values.push(r, g, b, a);
-        }
-      }
-      if (stride.type == 0x43) {
-        // FOUR HALF-FLOATS, 8 bytes -- not four bytes.
-        //
-        // The stride type encodes <component count><RSX vertex type> in its
-        // nibbles: 0x23 = 2xF16 (the Uv1 pairs), 0x35 = 3xS16 (position),
-        // 0x16 = 1xCMP (the packed normal), 0x44 = 4xUB, 0x42 = 4xF32. So
-        // 0x43 is 4xF16 -- and the field's 8 bytes fit the stride exactly
-        // (2rocksandblend's v8: offset 14 in a 22-byte vertex).
-        //
-        // Two wrong reads preceded this one, each half-plausible: as raw u8
-        // the values spanned 0..255 and nitro_perspex's canopy tiled its
-        // textures into dense noise; normalised by 255 they became bounded
-        // garbage that flattened 2rocksandblend's terrain UVs to [0, 1]. As
-        // f16 the stream reads exactly as designed: xy is the tiled detail uv
-        // (vineta_k's terrain runs to +-12), zw the [0, 1] blend-mask uv.
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          values.push(
-            ret.range.getFloat16(offset + 0),
-            ret.range.getFloat16(offset + 2),
-            ret.range.getFloat16(offset + 4),
-            ret.range.getFloat16(offset + 6)
+        return (at, out) => {
+          const signExtend = (value: number, bits: number) => (value << (32 - bits)) >> (32 - bits);
+          const u = range.getUint32(at);
+          out.push(
+            signExtend((u >>> 0) & 0x7ff, 11) / 1023.0,
+            signExtend((u >>> 11) & 0x7ff, 11) / 1023.0,
+            signExtend((u >>> 22) & 0x3ff, 10) / 511.0
           );
-        }
-      }
-      if (stride.type == 0x44) {
-        // Four unsigned bytes, normalised to [0, 1] -- exactly as RSX
-        // VERTEX_UB delivers them, for colours AND tangents alike.
-        //
-        // A signed pre-unpack for tangents (`v * 2 - 1`) used to live here,
-        // compensating for the shader-side `MAD v2, c464.x, -c464.y` whose
-        // constants the viewer never fed. Those constants turn out to be
-        // embedded in each vertex program's own preamble -- slot 464 =
-        // (2, 1, 0, 0); see sho_vp_defaults_parse in rcsdump -- and now reach
-        // the bank, so the shader unpacks its own data the way the hardware
-        // ran it. Pre-unpacked input would be unpacked TWICE.
-        //
-        // That also settles the w handedness the pre-unpack used to guess at:
-        // raw w = 0 through the shader's own `w * 2 - 1` is -1, full stop. The
-        // earlier "0 selects the right-handed frame" reading was measured while
-        // the packed-NORMAL decode still had its x and z fields swapped, and
-        // was that bug's compensating error.
-        for (let i = 0; i < count; i++) {
-          const offset = i * info.align + stride.offset;
-          const r = ret.range.getUint8(offset + 0) / 255.0;
-          const g = ret.range.getUint8(offset + 1) / 255.0;
-          const b = ret.range.getUint8(offset + 2) / 255.0;
-          const a = ret.range.getUint8(offset + 3) / 255.0;
-          values.push(r, g, b, a);
-        }
-      }
-
-      if (values.length == 0) {
-        console.warn(`Unexpected stride type: 0x${stride.type.toString(16)}`);
-        continue;
-      }
-
-      ret.attributes[stride.name] = values;
-      ret.byId.set(stride.id, values);
-      ret.strideById.set(stride.id, stride);
+          return 4;
+        };
+      case RsxType.UB256:
+        return (at, out) => (out.push(range.getUint8(at)), 1);
+      default:
+        return undefined;
     }
-    return ret;
-  }
-
-  has(name: string) {
-    return this.attributes.hasOwnProperty(name);
   }
 }
 
@@ -843,6 +835,8 @@ class RcsModelObjectUnknownTable {
 class RcsModelHeader {
   range = new BufferRange();
 
+  /** 4 for WipEout HD, 10 for HD Fury. */
+  version = 0;
   lookup_table_offset = 0;
 
   object_unknown_table_offset = 0;
@@ -856,6 +850,7 @@ class RcsModelHeader {
   static load(range: BufferRange): RcsModelHeader {
     let ret = new RcsModelHeader();
     ret.range = range.slice(0, 64);
+    ret.version = ret.range.getUint16(0);
     ret.lookup_table_offset = ret.range.getUint32(4);
     ret.object_table_count = ret.range.getUint32(28);
     ret.object_table_offset = ret.range.getUint32(32);
@@ -932,7 +927,7 @@ export class RcsModel {
     ret.objects_table = ret.header.getObjectTable();
     for (const offset of ret.objects_table.offsets) {
       const range = ret.range.slice(offset);
-      const object = RcsModelObject.load(range);
+      const object = RcsModelObject.load(range, ret.header.version);
       ret.objects.push(object);
     }
 

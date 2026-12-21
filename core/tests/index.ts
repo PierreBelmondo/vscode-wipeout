@@ -4,6 +4,7 @@ import { config } from "./config";
 import vexxTest from "./vexx.test";
 import gxtTest from "./gxt.test";
 import pobTest from "./pob.test";
+import rcsmodelTest from "./rcsmodel.test";
 
 declare const gc: (() => void) | undefined;
 
@@ -14,7 +15,7 @@ if (typeof gc !== "function") {
 
 const root = config.root;
 const suiteFilter = process.argv[2]?.toLowerCase();
-const allTests = [vexxTest, gxtTest, pobTest];
+const allTests = [vexxTest, gxtTest, pobTest, rcsmodelTest];
 const tests = suiteFilter ? allTests.filter(t => t.name.toLowerCase() === suiteFilter) : allTests;
 
 const testJobs = tests.map(test => ({
