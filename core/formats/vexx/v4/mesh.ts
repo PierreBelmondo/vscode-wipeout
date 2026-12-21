@@ -43,7 +43,14 @@ export class VexxNodeMesh extends VexxNode {
         chunkLinksRange = chunkLinksRange.slice(chunkLink.size);
       }
     } else {
-      let materialsRange = dataRange.clone();
+      // PS3 (big-endian) nodes open their data with the same u32 id an
+      // external node carries, inline geometry or not; PSP and PS2 nodes go
+      // straight to the materials. On WipEout HD it is the .rcsmodel object
+      // the node stands for -- 574/574 on 01_vineta_k -- and the inline chunks
+      // are placeholders. Reading the materials from the id put the flags
+      // where the texture index belongs.
+      if (!range.le) this.externalId = dataRange.getUint32(0);
+      let materialsRange = range.le ? dataRange.clone() : dataRange.slice(4);
       for (let i = 0; i < this.info.meshCount; i++) {
         const material = VexxNodeMeshMaterial.load(materialsRange);
         this.materials.push(material);
@@ -83,8 +90,9 @@ export class VexxNodeMesh extends VexxNode {
     }
   }
 
+  /** No geometry of its own: it is only a link into the .rcsmodel. */
   get isExternal(): boolean {
-    return this.externalId > 0;
+    return this.externalId > 0 && this.chunks.length === 0;
   }
 }
 
@@ -344,13 +352,16 @@ class StrideView {
       const co = info.color.offset;
       colors = new Float32Array(n * 4);
       if (info.color.type === 7) {
-        // 8888: one byte per channel, R at the low address.
+        // 8888: a u32 with R in the low byte and A in the high one. Read as a
+        // u32 in the file's own order: WipEout HD swapped it to big-endian
+        // with everything else, which puts A at the low ADDRESS -- byte 0 is
+        // 255 on 99.84% of HD vertices -- and read byte by byte that was red.
         for (let i = 0; i < n; i++) {
-          const base = i * strideSize + co, c = i * 4;
-          colors[c]     = range.getUint8(base) / 255;
-          colors[c + 1] = range.getUint8(base + 1) / 255;
-          colors[c + 2] = range.getUint8(base + 2) / 255;
-          colors[c + 3] = range.getUint8(base + 3) / 255;
+          const v = range.getUint32(i * strideSize + co), c = i * 4;
+          colors[c]     = (v & 0xff) / 255;
+          colors[c + 1] = ((v >>> 8) & 0xff) / 255;
+          colors[c + 2] = ((v >>> 16) & 0xff) / 255;
+          colors[c + 3] = (v >>> 24) / 255;
         }
       } else if (info.color.type === 6) {
         // 4444: packed u16, 4 bits per channel, R in the low nibble.

@@ -259,6 +259,9 @@ class RcsCompanion {
     for (const meshRef of this.meshRefs) {
       const objects = byExternalId.get(meshRef.vexxMesh.externalId);
       if (!objects) continue;
+      // A WipEout HD node keeps placeholder chunks of its own next to the id;
+      // the .rcsmodel object replaces them. Where no object matches, they stay.
+      meshRef.object.clear();
       for (const object of objects) {
         this.world.scene.remove(object);
 
@@ -1019,6 +1022,10 @@ export class VEXXLoader extends Loader {
         group.add(overlay);
       }
     }
+
+    // WipEout HD: the chunks are placeholders for the .rcsmodel object the id
+    // names. Ask for it; if it is there it replaces them (see RcsCompanion).
+    if (node.externalId) this.require(world, group, node);
 
     return group;
   }
