@@ -352,10 +352,10 @@ class WorldRenderer {
       const beforeBloom = (obj: THREE.Object3D) => {
         if (obj instanceof THREE.Mesh) {
           if (obj.material instanceof THREE.ShaderMaterial) {
-            // Only the hand-written materials declare this. A generated one is
-            // a raw ShaderMaterial built from the game's own program and has no
-            // such uniform, so indexing it unguarded threw on every such mesh
-            // the moment bloom was switched on.
+            // The hand-transcribed shaders declared this; none remain, and a
+            // generated material -- a raw ShaderMaterial built from the game's
+            // own program -- has no such uniform. Indexing it unguarded threw
+            // on every such mesh the moment bloom was switched on.
             if (obj.material.uniforms?.["bloomActive"]) {
               obj.material.uniforms["bloomActive"].value = true;
             }

@@ -19,8 +19,8 @@ import { Permutation, RawRcsMaterial } from "./_raw";
 /**
  * A material whose GLSL came out of `rcsdump -g` rather than being written here.
  *
- * The hand-transcribed factories beside this file each read one permutation's
- * disassembly and rewrite its maths in GLSL. That is accurate but does not
+ * It replaced hand-transcribed factories, each of which read one permutation's
+ * disassembly and rewrote its maths in GLSL. That was accurate but did not
  * scale: there are 1722 .rcsmaterial files and 112109 shader programs in them.
  * rcsdump emits the same programs mechanically, so this class is what runs one.
  *
@@ -307,8 +307,8 @@ export class GeneratedRcsMaterial extends RawRcsMaterial {
   /**
    * Push the scene's lights into the ENGINE's uniform names.
    *
-   * The base class syncs `lightColour`/`lightDirection`/`ambientColour`, which
-   * are the names the hand-written shaders in _raw.ts declare. A generated
+   * The base class syncs `lightColour`/`lightDirection`/`ambientColour`, the
+   * names the hand-transcribed shaders it was written for declared. A generated
    * shader declares whatever the fragment program named -- typically
    * `directionalLight0Colour` and `directionalLight0DirectionWorldSpace` -- and
    * never those, so the inherited sync would write to uniforms that do not

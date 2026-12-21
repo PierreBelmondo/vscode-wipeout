@@ -1,21 +1,18 @@
 import * as THREE from "three";
 
 /**
- * Permutation-aware materials transcribed from the engine's own shaders.
+ * Base for materials that run the engine's own shaders.
  *
- * The 371 factories beside this file each map a .rcsmaterial onto one of
- * Three's built-in materials. That works when a material is "a diffuse map and
- * maybe a lightmap", and stops working the moment it is not: Three's material
- * model has exactly one `map`, so a shader sampling a diffuse AND a specular
- * AND a mask has nowhere to put the extras. 227 of those factories end up
- * writing several textures into the same slot, where all but the last are
- * silently discarded, and 296 carry a TODO saying the shader's own maths was
- * never transcribed.
+ * It was written for hand-transcribed materials, when most .rcsmaterial files
+ * were mapped onto one of Three's built-in materials. That works when a
+ * material is "a diffuse map and maybe a lightmap", and stops working the
+ * moment it is not: Three's material model has exactly one `map`, so a shader
+ * sampling a diffuse AND a specular AND a mask has nowhere to put the extras.
+ * A material built on this class declares the channels it wants by their
+ * engine id and gets a shader that samples all of them.
  *
- * A material built here instead declares the channels it wants by their engine
- * id and gets a shader that samples all of them. The cost is that the lighting
- * has to be written out rather than inherited, so this is for materials where
- * that is worth it — not for a plain diffuse.
+ * Today its one subclass is GeneratedRcsMaterial (_generated.ts), which runs
+ * the programs rcsdump decompiles.
  *
  * ## Permutations
  *

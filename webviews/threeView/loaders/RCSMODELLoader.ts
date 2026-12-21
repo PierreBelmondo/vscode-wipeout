@@ -276,7 +276,7 @@ class RcsMaterial {
 
     if (this.material) {
       this.world.materials[this.material.id] = this.material;
-      // A transcribed material carries its own lighting maths, so it needs the
+      // A generated material carries its own lighting maths, so it needs the
       // scene's lights pushed into its uniforms each frame; Three does that
       // automatically only for its built-in materials.
       const raw = this.material as unknown as {
@@ -480,10 +480,10 @@ function applyEnvSettings(world: World, env: EnvSettings) {
       // The track's ambient is strongly tinted -- modesto_heights ships
       // (0.31, 0.26, 0.71), blue at 2.3x the red -- because the engine feeds it
       // to shaders that declare `constantAmbientColour` and balance it against
-      // their own lightmap and sun terms. The hand-written materials here are
-      // Three's built-ins, which apply an ambient light flatly to everything,
-      // so handing them that colour tints the whole scene blue rather than
-      // reproducing the engine's look.
+      // their own lightmap and sun terms. The materials here built on Three's
+      // own -- the fallback and the hand-written factories -- apply an ambient
+      // light flatly to everything, so handing them that colour tints the
+      // whole scene blue rather than reproducing the engine's look.
       //
       // The intensity is scaled to the value's luminance instead, keeping the
       // brightness the track asks for without the cast. The generated shaders

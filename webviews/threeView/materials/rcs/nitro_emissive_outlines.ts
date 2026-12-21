@@ -19,7 +19,10 @@ import { MaterialFactory } from "./_abstract";
  * from "Colour" at bind time. Rendered as an additive rim glow.
  *
  * Permutation: Static[1], RigidBody[27] of 52 — the lit, Ambient, no-shadow, no-spot
- *   point of the matrix (see _abstract.ts). The others are TODO.
+ *   point of the matrix (see _abstract.ts).
+ *
+ * Superseded by generated/nitro_emissive_outlines.ts; runs only when
+ * USE_GENERATED_MATERIALS is false.
  */
 export const nitro_emissive_outlines: MaterialFactory = {
   name: "nitro_emissive_outlines.rcsmaterial",

@@ -2,8 +2,10 @@ import * as THREE from "three";
 import { MaterialFactory } from "./_abstract";
 
 /**
- * Permutation: Static[0] of 100 — the lit, Ambient, no-shadow, no-spot
- *   point of the matrix (see _abstract.ts). The others are TODO.
+ * data/new_mode_pads/<pad>/materials/emissivecolourchange.rcsmaterial
+ *
+ * A placeholder, not a reading of the shader: flat green. There is no
+ * generated factory for this material, so this is what draws it.
  */
 export const emissivecolourchange: MaterialFactory = {
   name: "emissivecolourchange.rcsmaterial",

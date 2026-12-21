@@ -564,8 +564,10 @@ import { EnvSettings } from "@core/formats/rcs/envsettings";
 
 // Generated from the engine's own shaders by scripts/gen-materials.ts.
 
-// Hand-written: these .rcsmaterial files carry no drawable permutation, so
-// the generator has nothing to emit and the approximation still stands.
+// Hand-written. Only emissivecolourchange has no generated factory, and this
+// one is a flat-green placeholder. constantcolour and nitro_emissive_outlines
+// have generated twins that replace these (see GENERATED below); they run only
+// when USE_GENERATED_MATERIALS is false.
 import { constantcolour } from "./constantcolour";
 import { emissivecolourchange } from "./emissivecolourchange";
 import { nitro_emissive_outlines } from "./nitro_emissive_outlines";
@@ -1044,7 +1046,11 @@ const GENERATED: MaterialFactory[] = [
   zoneship01_gen,
 ];
 
-/** Set false to fall back to the hand-written factories. */
+/**
+ * Set false to drop the generated factories. Only the three hand-written ones
+ * above remain, so nearly every material then takes the untextured-default
+ * fallback in createMaterial -- a bisect, not a viewing mode.
+ */
 export const USE_GENERATED_MATERIALS = true;
 
 /**

@@ -18,14 +18,17 @@ import { DEFAULT_RENDER_SETTINGS } from "../../renderSettings";
  * For `diffuse_vcol` that is exactly 2·2·3·2 = 24, plus ZAlphaOnly and Ambient,
  * = 26 per backend × 2 backends = 52. The arithmetic is exact.
  *
- * The factories below implement ONE point of that matrix — the one a viewer can
- * actually honour:
+ * The viewer draws only the points of that matrix it can feed. pickVariant
+ * (_variant.ts) takes the richest variant whose textures and vertex streams
+ * the material and mesh actually supply; a variant that samples a texture only
+ * the engine provides -- a shadow map, a spot light's texture -- is never
+ * satisfiable. In practice that is:
  *
  *   Backend = whatever the model is, Pass = lit, Light = Ambient,
- *   Shadow = off, Spots = 0, SVC = 0
+ *   Shadow = off, Spots = 0
  *
  * i.e. no IBL probes, no shadow maps and no spot lights, because the viewer has
- * none of them. Every other permutation is unimplemented.
+ * none of them. Which SVC variant it lands on is not chosen (see below).
  *
  * TODO: the remaining permutations. In rough order of value:
  *   - Shadow=on   needs a shadow map pass and `shadowMatrix`/`shadowMapTex`
@@ -83,9 +86,9 @@ export type MaterialFactory = {
   /**
    * Build from channels keyed by their engine id, when the factory has one.
    *
-   * The positional `make` is what the 371 hand-written factories use: they were
-   * written against "tex[0] is the diffuse, tex[1] the specular", which holds
-   * because the loader registers channels in slot order. A generated material
+   * The positional `make` is what the hand-written factories use (three remain,
+   * see index.ts): they were written against "tex[0] is the diffuse, tex[1] the
+   * specular", which holds because the loader registers channels in slot order. A generated material
    * cannot rely on that -- its shader binds samplers by texture unit, and which
    * channel id lands on which unit is the permutation's choice -- so it takes
    * the ids instead. Optional so nothing else has to change.

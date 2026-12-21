@@ -149,8 +149,8 @@ function solidTexture(r: number, g: number, b: number, a: number) {
  * it samples everything as linear: an sRGB texel read as linear comes out far
  * too dark, and 0.5 becomes 0.21.
  *
- * The hand-written materials get this from applyChannelSlots, which keys off
- * Three's own slot names (`map`, `lightMap`). A generated material has no such
+ * Materials built on Three's own get this from applyChannelSlots, which keys
+ * off Three's slot names (`map`, `lightMap`). A generated material has no such
  * slots -- its samplers are TEXn -- so nothing was setting it and every texture
  * defaulted to linear, including the diffuse maps. That is a large part of why
  * shadowed areas read as black.

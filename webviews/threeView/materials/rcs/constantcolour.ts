@@ -9,7 +9,10 @@ import { MaterialFactory } from "./_abstract";
  * engine patches at bind time.
  *
  * Permutation: Static[0], RigidBody[1] of 2 — the lit, Ambient, no-shadow, no-spot
- *   point of the matrix (see _abstract.ts). The others are TODO.
+ *   point of the matrix (see _abstract.ts).
+ *
+ * Superseded by generated/constantcolour.ts; runs only when
+ * USE_GENERATED_MATERIALS is false.
  */
 export const constantcolour: MaterialFactory = {
   name: "constantcolour.rcsmaterial",
