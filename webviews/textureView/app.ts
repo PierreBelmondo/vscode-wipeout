@@ -63,6 +63,7 @@ class Editor {
         mipmaps = await this.loadMIP(buffer);
         break;
       case "image/gnf":
+        this.scaleY = 1; // rows top-down
         mipmaps = await this.loadGNF(buffer);
         break;
       case "image/gtf":

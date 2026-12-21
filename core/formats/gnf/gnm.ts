@@ -55,7 +55,7 @@ export enum SurfaceFormat {
   SURFMT_1_REVERSED = 0x3c,
 }
 
-enum GnmTextureType {
+export enum GnmTextureType {
   TEXTURE_1D = 0x8,
   TEXTURE_2D = 0x9,
   TEXTURE_3D = 0xa,
@@ -185,20 +185,20 @@ export class GNMTexture {
 
   // pow2pad (register 3: 1 bits [25])
   get pow2pad(): boolean {
-    return !!((this.registers[1] >> 25) & 1);
+    return !!((this.registers[3] >> 25) & 1);
   }
 
   // mtype2 (register 3: 1 bits [26])
   get mtype2(): boolean {
-    return !!((this.registers[1] >> 26) & 1);
+    return !!((this.registers[3] >> 26) & 1);
   }
 
   // atc (register 3: 1 bits [27])
   get atc(): boolean {
-    return !!((this.registers[1] >> 27) & 1);
+    return !!((this.registers[3] >> 27) & 1);
   }
 
-  // tilingindex (register 3: 4 bits [28-31])
+  // type (register 3: 4 bits [28-31])
   get type(): GnmTextureType {
     return (this.registers[3] >> 28) & ((1 << 4) - 1);
   }
@@ -213,11 +213,16 @@ export class GNMTexture {
     return ((this.registers[4] >> 13) & ((1 << 14) - 1)) + 1;
   }
 
-  /* register 5
-    uint32_t basearray : 13;
-    uint32_t lastarray : 13;
-    uint32_t _unused2 : 6;
-    */
+  // basearray (register 5: 13 bits [0-12])
+  get basearray(): number {
+    return this.registers[5] & ((1 << 13) - 1);
+  }
+
+  // lastarray (register 5: 13 bits [13-25])
+  // last slice: 5 for a cubemap, 6n - 1 for an array of n cubemaps
+  get lastarray(): number {
+    return (this.registers[5] >> 13) & ((1 << 13) - 1);
+  }
 
   /* register 6
     uint32_t minlodwarn : 12;     // 0

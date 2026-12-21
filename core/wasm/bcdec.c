@@ -1242,7 +1242,7 @@ void bcdec_bc7(const void* compressedBlock, void* decompressedBlock, int destina
             decompressed[j * 4 + 0] = r;
             decompressed[j * 4 + 1] = g;
             decompressed[j * 4 + 2] = b;
-            decompressed[j * 4 + 3] = 255;
+            decompressed[j * 4 + 3] = a;
         }
 
         decompressed += destinationPitch;
