@@ -203,7 +203,7 @@ class RcsMaterial {
     // pass -- when the format carries one (PS3 does; the PS5/Vita record has
     // not been decoded for it, and those fall back to the name lists).
     const renderState = (this.rcsMaterial as { renderState?: RcsRenderState }).renderState;
-    this.material = createMaterial(this.basename, textures, channelIds, streams, renderState);
+    this.material = createMaterial(this.basename, textures, channelIds, streams, renderState, !(this.rcsMaterial instanceof RcsModelPS5Material));
 
     // The authored shader constants, by uniform NAME. The channel id is the
     // hash of that name -- the same hash the shader's uniform table carries --

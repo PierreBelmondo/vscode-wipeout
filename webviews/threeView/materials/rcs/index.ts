@@ -1287,16 +1287,22 @@ export function createMaterial(
   textures: THREE.Texture[],
   channelIds?: number[],
   streams?: Set<number>,
-  renderState?: RcsRenderState
+  renderState?: RcsRenderState,
+  /**
+   * False for PS5/Vita models. Every factory runs a PS3 vertex program that
+   * reads the per-stream buffers only the PS3 loader builds; on a PS5 mesh it
+   * binds nothing and every vertex collapses, so the model draws nothing.
+   */
+  ps3Programs = true
 ) {
-  const factory = FACTORIES_BY_HASH.get(rcsHash(name));
+  const factory = ps3Programs ? FACTORIES_BY_HASH.get(rcsHash(name)) : undefined;
 
   // The render state is part of the key: it is per INSTANCE in the file, and
   // the same .rcsmaterial is drawn opaque by one entry and alpha-tested by the
   // next. Sharing one Three material between them would give both the state
   // of whichever was built first.
   const rs = renderState ? `${renderState.alphaTest ? "t" : renderState.alphaToCoverage ? "c" : "-"}${renderState.blend}${renderState.sortedPass ? "s" : "-"}` : "";
-  const key = `${name}|${textures.map((t) => (t ? t.uuid : "-")).join(",")}|${(channelIds ?? []).join(",")}|${streams ? [...streams].sort().join(",") : ""}|${rs}`;
+  const key = `${ps3Programs ? "" : "ps5:"}${name}|${textures.map((t) => (t ? t.uuid : "-")).join(",")}|${(channelIds ?? []).join(",")}|${streams ? [...streams].sort().join(",") : ""}|${rs}`;
   const cached = materialCache.get(key);
   if (cached) return cached;
 
