@@ -3,15 +3,12 @@ import * as THREE from "three";
 /**
  * The tunables behind how the scene is lit and graded.
  *
- * These are *viewer conventions*, not values read out of the game files. The
- * engine's own numbers live in uniforms the .rcsmaterial does not ship
- * (`prelitScaleSpecular`, `prelitBias`) because they are set per node at
- * runtime, so nothing here can be derived from the data. They are collected in
- * one place, and exposed in the toolbox, so they can be judged by eye against
- * the real game rather than guessed at in source.
- *
- * TODO: if `prelitScaleSpecular` ever becomes reachable per node, the specular
- *   pair below should be replaced by the real values rather than tuned.
+ * These are *viewer conventions*, not values read out of the game files: the
+ * game's own lighting -- sun, ambient, fog, prelit scales -- comes from the
+ * track's .envsettings, which the generated materials read directly. What is
+ * left here is the viewer's extra lights and its output grading. They are
+ * collected in one place, and exposed in the toolbox, so they can be judged by
+ * eye against the real game rather than guessed at in source.
  */
 export const DEFAULT_RENDER_SETTINGS = {
   /**
@@ -69,33 +66,6 @@ export const DEFAULT_RENDER_SETTINGS = {
    * picture when diagnosing the bloom path.
    */
   bloomGrading: true,
-  /**
-   * Multiplies every baked lightmap.
-   *
-   * The lightmaps are dark on their own — 60 of them measure a mean luminance
-   * of 0.19 — because the engine only ever uses them scaled:
-   *
-   *     TEXR H4.xyzw, f[TEX3], TEX1            ; sample the lightmap
-   *     MADH H4.xyz,  H4, <prelitScale>, H6    ; x scale + bias
-   *
-   * so this is the viewer's stand-in for `prelitScale`. At 1.0 a lightmap
-   * contributes 0.19 irradiance and the surface reads as unlit; at 4.0 it
-   * contributes 0.78, which is a plausible lit surface.
-   *
-   * TODO: read the real `prelitScale`/`prelitBias` per material — they ship no
-   *   value in the .rcsmaterial, so this factor stands in for both.
-   */
-  lightmapIntensity: 4.0,
-  /** Default specular colour, as a hex string so lil-gui can show a swatch. */
-  specularColor: "#4c4c4c",
-  /**
-   * Default Phong exponent: higher is a tighter, glossier highlight.
-   *
-   * Tight, so the highlight reads as a distinct glint rather than a broad
-   * sheen. Like the specular colour this is a viewer convention — the engine's
-   * real exponent comes from `prelitScaleSpecular`, which ships no value.
-   */
-  specularShininess: 200,
 };
 
 export type RenderSettings = typeof DEFAULT_RENDER_SETTINGS;

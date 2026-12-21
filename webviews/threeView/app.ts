@@ -351,15 +351,11 @@ class WorldRenderer {
       RCS_ENCODE_OUTPUT.value = settings.bloomGrading === false ? 1 : 0;
       const beforeBloom = (obj: THREE.Object3D) => {
         if (obj instanceof THREE.Mesh) {
-          if (obj.material instanceof THREE.ShaderMaterial) {
-            // The hand-transcribed shaders declared this; none remain, and a
-            // generated material -- a raw ShaderMaterial built from the game's
-            // own program -- has no such uniform. Indexing it unguarded threw
-            // on every such mesh the moment bloom was switched on.
-            if (obj.material.uniforms?.["bloomActive"]) {
-              obj.material.uniforms["bloomActive"].value = true;
-            }
-          } else if (obj.material instanceof THREE.Material) {
+          // A ShaderMaterial -- every generated material -- draws as itself
+          // in the bloom pass; only built-in materials not on the bloom list
+          // are blacked out.
+          if (obj.material instanceof THREE.ShaderMaterial) return;
+          if (obj.material instanceof THREE.Material) {
             if (this.bloomMatrials.indexOf(obj.material.name) == -1) {
               obj.userData["originalMaterial"] = obj.material;
               obj.material = this.world.materials["_black"];
@@ -370,11 +366,8 @@ class WorldRenderer {
 
       const afterBloom = (obj: THREE.Object3D) => {
         if (obj instanceof THREE.Mesh) {
-          if (obj.material instanceof THREE.ShaderMaterial) {
-            if (obj.material.uniforms?.["bloomActive"]) {
-              obj.material.uniforms["bloomActive"].value = false;
-            }
-          } else if (obj.material instanceof THREE.Material) {
+          if (obj.material instanceof THREE.ShaderMaterial) return;
+          if (obj.material instanceof THREE.Material) {
             if ("originalMaterial" in obj.userData) {
               obj.material = obj.userData["originalMaterial"];
             }
