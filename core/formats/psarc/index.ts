@@ -1,6 +1,10 @@
 import { BufferRange } from "@core/utils/range";
 
 import pako from "pako";
+import { md5 } from "@compat/util";
+
+// Reads `size` bytes at `offset` in the archive; archives can be larger than a single buffer
+export type PsarcReader = (offset: number, size: number) => Uint8Array;
 
 export class PsarcFile {
   range = new BufferRange();
@@ -30,17 +34,21 @@ export class PsarcFile {
   }
 
   get head(): Uint8Array {
-    return this.parent.blocks[this.index].getUint8Array(false).slice(0, 10);
+    return this.parent.getBlock(this.index, this.offset, 0).slice(0, 10);
   }
 
+  // A file's blocks are stored one after another from its own offset; files
+  // are not necessarily laid out in block-table order (data00 of PS4)
   get content(): ArrayBuffer {
     const finalarray = new Uint8Array(this.size);
     let index = this.index;
+    let offset = this.offset;
     let position = 0;
     while (position < finalarray.length) {
-      const array = this.parent.blocks[index].getUint8Array();
+      const array = this.parent.getBlock(index, offset, Math.min(this.parent.block_size, this.size - position));
       finalarray.set(array, position);
       position += array.length;
+      offset += this.parent.blocks[index].size;
       index++;
     }
     return finalarray.buffer;
@@ -54,28 +62,10 @@ export class PsarcFile {
 export class PsarcBlock {
   id = 0;
   size = 0;
-  range = new BufferRange();
 
   constructor(id: number, size: number) {
     this.id = id;
     this.size = size;
-  }
-
-  get offset(): number {
-    return this.range.begin;
-  }
-
-  getUint8Array(inflate = true): Uint8Array {
-    const deflated = this.range.getUint8Array(0, this.range.size);
-    if (inflate) {
-      if (deflated[0] == 0x78 && deflated[1] == 0xda) return pako.inflate(deflated);
-    }
-    return deflated;
-  }
-
-  get data(): ArrayBuffer {
-    const array = this.getUint8Array();
-    return array.buffer.slice(array.byteOffset, array.byteOffset + array.byteLength) as ArrayBuffer;
   }
 }
 
@@ -85,15 +75,16 @@ export class PsarcManifest {
   static load(buffer: ArrayBuffer): PsarcManifest {
     const ret = new PsarcManifest();
 
-    let range = new BufferRange(buffer);
-    const text = range.getString();
-    ret.names = text.split("\n");
+    // PS3 separates names with "\n", PS5 with "\0"
+    const text = new TextDecoder().decode(new Uint8Array(buffer));
+    ret.names = text.split("\0").join("\n").split("\n").filter((name) => name.length > 0);
     return ret;
   }
 }
 
 export class Psarc {
   range = new BufferRange();
+  read: PsarcReader = () => new Uint8Array(0);
 
   magic = "PSAR"; // PlayStation ARchive
   version_major = 1;
@@ -114,9 +105,14 @@ export class Psarc {
     return 0;
   }
 
-  static load(buffer: ArrayBuffer): Psarc {
+  static load(read: PsarcReader): Psarc {
     const ret = new Psarc();
-    ret.range = new BufferRange(buffer, undefined, undefined, false);
+    ret.read = read;
+
+    // Only the header and table of contents are read up front
+    const tocLength = new DataView(read(0, 32).slice().buffer).getUint32(12);
+    const toc = read(0, tocLength).slice();
+    ret.range = new BufferRange(toc.buffer, undefined, undefined, false);
 
     ret.magic = ret.range.slice(0, 4).getString();
     ret.version_major = ret.range.getUint16(4);
@@ -165,23 +161,6 @@ export class Psarc {
       ret.blocks.push(block);
     }
 
-    // Fix fileRange begining
-    fileRange = fileRange.slice(block_range.size);
-
-    // Load every block
-    for (let i = 0; i < ret.blocks.length; i++) {
-      const block_size = ret.blocks[i].size;
-      ret.blocks[i].range = fileRange.slice(0, block_size);
-      fileRange = fileRange.slice(block_size);
-    }
-
-    // Check nothing was missed
-    if (fileRange.size > 0) {
-      console.warn("There is some left over");
-      console.log(fileRange);
-      console.log(ret);
-    }
-
     // Get manifest
     ret.files[0].name = "Manifest";
     const manifestData = ret.files[0].content;
@@ -193,11 +172,26 @@ export class Psarc {
       return ret;
     }
 
-    // Set filenames
-    for (let i = 1; i < ret.toc_entries; i++) ret.files[i].name = manifest.names[i - 1];
+    // Entries are keyed by the MD5 of their name, uppercased in ignore-case
+    // archives: PS3 lists them in manifest order, PS4 sorts them by the hash
+    const byMd5 = new Map(ret.files.map((file) => [file.md5, file]));
+    for (const name of manifest.names) {
+      const file = byMd5.get(md5(ret.archive_flags & 1 ? name.toUpperCase() : name));
+      if (file) file.name = name;
+    }
 
-    console.log(ret.files);
     return ret;
+  }
+
+  /**
+   * A block's bytes, inflated when compressed. It is compressed only when
+   * stored smaller than the `expected` bytes it holds: a stored block may
+   * itself begin with the zlib header (a PS4 SkyCube face does).
+   */
+  getBlock(index: number, offset: number, expected: number): Uint8Array {
+    const deflated = this.read(offset, this.blocks[index].size);
+    if (deflated.length < expected && deflated[0] == 0x78 && deflated[1] == 0xda) return pako.inflate(deflated);
+    return deflated;
   }
 
   get version(): string {

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as fs from "fs";
 import * as path from "path";
 
 import { Psarc, PsarcFile } from "@core/formats/psarc";
@@ -23,13 +24,13 @@ export class PsarcUnpackCommandProvider {
             async (progress, token) => {
               progress.report({ increment: 0, message: "Loading file..." });
 
-              const array = await vscode.workspace.fs.readFile(file);
-              const buffer = array.buffer.slice(
-                array.byteOffset,
-                array.byteOffset + array.byteLength
-              ) as ArrayBuffer;
-
-              const psarc = Psarc.load(buffer);
+              // Archives can exceed 2 GiB, so read them by range instead of whole
+              const fd = fs.openSync(file.fsPath, "r");
+              const psarc = Psarc.load((offset, size) => {
+                const buffer = Buffer.alloc(size);
+                fs.readSync(fd, buffer, 0, size, offset);
+                return new Uint8Array(buffer.buffer, buffer.byteOffset, size);
+              });
               const outfiles = psarc.files;
               for (let i = 0; i < outfiles.length; i++) {
                 const outfile = outfiles[i];
@@ -37,6 +38,7 @@ export class PsarcUnpackCommandProvider {
                 progress.report({ increment, message: `${outfile.filename}` });
                 await this.exportFile(dirname, outfile);
               }
+              fs.closeSync(fd);
             }
           );
         }

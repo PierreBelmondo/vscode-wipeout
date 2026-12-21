@@ -4,13 +4,14 @@ import * as path from "path";
 import { Command } from "commander";
 import { Psarc } from "@core/formats/psarc";
 
-function toArrayBuffer(buffer: Buffer) {
-  const ab = new ArrayBuffer(buffer.length);
-  const view = new Uint8Array(ab);
-  for (let i = 0; i < buffer.length; ++i) {
-    view[i] = buffer[i];
-  }
-  return ab;
+// Archives can exceed 2 GiB, so read them by range instead of whole
+function loadPsarc(filename: string): Psarc {
+  const fd = fs.openSync(filename, "r");
+  return Psarc.load((offset, size) => {
+    const buffer = Buffer.alloc(size);
+    fs.readSync(fd, buffer, 0, size, offset);
+    return new Uint8Array(buffer.buffer, buffer.byteOffset, size);
+  });
 }
 
 function findPsarcFiles(dir: string): string[] {
@@ -42,9 +43,7 @@ program
     for (const filename of psarcFiles) {
       console.log(`\n=== ${filename} ===`);
       try {
-        const buffer = fs.readFileSync(filename);
-        const arraybuffer = toArrayBuffer(buffer);
-        const psarc = Psarc.load(arraybuffer);
+        const psarc = loadPsarc(filename);
         console.log(`  version=${psarc.version} entries=${psarc.toc_entries}`);
         // files[0] is the manifest, skip it
         for (const file of psarc.files.slice(1)) {
@@ -56,11 +55,8 @@ program
     }
   });
 
-function extractPsarc(psarcPath: string) {
-  const outDir = path.dirname(psarcPath);
-  const buffer = fs.readFileSync(psarcPath);
-  const arraybuffer = toArrayBuffer(buffer);
-  const psarc = Psarc.load(arraybuffer);
+function extractPsarc(psarcPath: string, outDir = path.dirname(psarcPath)) {
+  const psarc = loadPsarc(psarcPath);
   // files[0] is the manifest, skip it
   const dataFiles = psarc.files.slice(1);
   console.log(`Extracting ${dataFiles.length} files from ${psarcPath}`);
@@ -77,8 +73,9 @@ program
   .command("extract")
   .description("Extract a PSARC file into the directory where it resides")
   .argument("<file>", "Path to the .psarc file")
-  .action((file: string) => {
-    extractPsarc(path.resolve(file));
+  .option("-o, --out <dir>", "Extract here instead")
+  .action((file: string, opts: { out?: string }) => {
+    extractPsarc(path.resolve(file), opts.out && path.resolve(opts.out));
   });
 
 program

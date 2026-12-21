@@ -137,7 +137,7 @@ export class BufferRange {
     const i = this._begin + offset;
     //if (i >= this._end) console.warn("Out of bounds access");
     let v = this._view.getUint32(i, this._littleEndian);
-    v = (v << 8) + this._view.getUint8(i + 4);
+    v = v * 256 + this._view.getUint8(i + 4);
     return v;
   }
 
