@@ -31,7 +31,8 @@ export class PsarcUnpackCommandProvider {
                 fs.readSync(fd, buffer, 0, size, offset);
                 return new Uint8Array(buffer.buffer, buffer.byteOffset, size);
               });
-              const outfiles = psarc.files;
+              // files[0] is the manifest, not a file of the archive
+              const outfiles = psarc.files.slice(1);
               for (let i = 0; i < outfiles.length; i++) {
                 const outfile = outfiles[i];
                 const increment = Math.round(100.0 / outfiles.length);
