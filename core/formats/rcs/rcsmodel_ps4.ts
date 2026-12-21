@@ -526,12 +526,14 @@ export class RcsModelPS4Material {
       ret.hash = section.getUint32(offset + 0x00);
       ret.rcsmaterialPath = section.getCString(section.getUint32(offset + 0x08));
       ret.name = section.getCString(section.getUint32(offset + 0x30));
-      // Param entries (0x28 bytes each) — some hold texture refs, some material params
-      const paramCount = section.getUint32(offset + 0x3c);
-      const paramListPtr = section.getUint32(offset + 0x40);
+      // +0x3c/+0x40 is a float array; the param list is +0x48/+0x50. Param
+      // entries are 0x28 bytes: hash, type (0x1 or 0x12), value at +0x18,
+      // which is a path pointer for textures.
+      const paramCount = section.getUint32(offset + 0x48);
+      const paramListPtr = section.getUint32(offset + 0x50);
       for (let t = 0; t < paramCount; t++) {
         const paramEntry = paramListPtr + t * 0x28;
-        const pathPtr = section.getUint32(paramEntry);
+        const pathPtr = section.getUint32(paramEntry + 0x18);
         if (pathPtr > 0 && pathPtr < section.size) {
           const path = section.getCString(pathPtr);
           if (path.endsWith(".gnf")) ret.texturePaths.push(path);
