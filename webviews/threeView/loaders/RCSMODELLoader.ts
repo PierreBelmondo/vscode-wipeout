@@ -722,7 +722,7 @@ export class RCSModelLoader extends Loader {
         //   [blend | (empty lightmap) | rock | sand]
         // would hand make() [blend, rock, sand] with no way to tell that the
         // gap was in the middle. Record the gap instead.
-        if (!rcsTexture.filename.startsWith("data")) {
+        if (!rcsTexture.filename.toLowerCase().startsWith("data/")) {
           // A constant channel, not an empty one: type 0 with the colour flag
           // set stores a float4 in place of a path. These are authored shader
           // parameters -- glass_texture's Refbrightness (0.2) and SpecScale
@@ -798,7 +798,11 @@ export class RCSModelLoader extends Loader {
   }
 
   private loadPart(world: World, rcs: RcsModel, part: RcsModelPart): THREE.Object3D {
-    const mesh = this.loadMesh5(world, part.mesh, rcs.materials[part.material_id]);
+    const material = rcs.materials[part.material_id];
+    // WipEout HD parts are Mesh1, like its objects; HD Fury's are Mesh5.
+    const mesh = part.mesh instanceof RcsModelMesh1
+      ? this.loadMesh1(world, part.mesh, material)
+      : this.loadMesh5(world, part.mesh, material);
     mesh.position.set(part.position[0], part.position[1], part.position[2]);
     mesh.scale.set(part.scale[0], part.scale[1], part.scale[2]);
     // The part's scale and bias are what turn the buffer's raw int16 into world

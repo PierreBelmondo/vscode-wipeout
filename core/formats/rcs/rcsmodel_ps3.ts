@@ -102,12 +102,12 @@ class RcsModelObjectHeader {
    * the next object header terminates. Most objects list a single mesh, but a
    * table can hold a dozen -- obj[667] of 01_vineta_k has 12.
    */
-  getPartOffsets(): number[] {
+  getPartOffsets(version: number): number[] {
     const range = this.range.reset();
     const offsets = [] as number[];
     for (let at = this.part_table_offset; at + 4 <= range.end; at += 4) {
       const pointer = range.getUint32(at);
-      if (!RcsModelObjectHeader.isMeshPointer(range, pointer)) break;
+      if (!RcsModelObjectHeader.isMeshPointer(range, pointer, version)) break;
       offsets.push(pointer);
     }
     return offsets;
@@ -116,11 +116,16 @@ class RcsModelObjectHeader {
   /**
    * A mesh pointer addresses a record 32 bytes into an object, so the fields it
    * names are material_id at +0, the 0xffffffff sentinel at +8, position at
-   * +16, scale at +32 and the mesh header at +48.
+   * +16, scale at +32 and the mesh header at +48. Version 4 has no position
+   * or scale: its Mesh1 header follows the sentinel pair, at +16.
    */
-  static isMeshPointer(range: BufferRange, pointer: number): boolean {
+  static isMeshPointer(range: BufferRange, pointer: number, version: number): boolean {
     if (pointer <= 0 || pointer + 64 > range.end) return false;
     if (range.getUint32(pointer + 8) !== 0xffffffff) return false;
+    if (version <= 4) {
+      const info = range.getUint32(pointer + 16);
+      return info > 0 && info + 4 <= range.end;
+    }
 
     const submeshCount = range.getUint32(pointer + 48);
     const submeshOffset = range.getUint32(pointer + 52);
@@ -153,13 +158,19 @@ export class RcsModelPart {
   material_id = 0;
   position = [0, 0, 0, 0];
   scale = [1, 1, 1, 1];
-  mesh = new RcsModelMesh5();
+  mesh: RcsModelMesh1 | RcsModelMesh5 = new RcsModelMesh5();
 
-  static load(range: BufferRange, pointer: number): RcsModelPart {
+  static load(range: BufferRange, pointer: number, version: number): RcsModelPart {
     const ret = new RcsModelPart();
     ret.range = range.slice(pointer, pointer + 64);
 
     ret.material_id = ret.range.getUint32(0);
+    // Version 4 (WipEout HD): no position or scale, vertices are in world
+    // units, and the part is a Mesh1 right after the sentinel pair.
+    if (version <= 4) {
+      ret.mesh = RcsModelMesh1.load(range.reset(pointer + 16), version);
+      return ret;
+    }
     ret.position = [ret.range.getFloat32(16), ret.range.getFloat32(20), ret.range.getFloat32(24), ret.range.getFloat32(28)];
     ret.scale = [ret.range.getFloat32(32), ret.range.getFloat32(36), ret.range.getFloat32(40), ret.range.getFloat32(44)];
     ret.mesh = RcsModelMesh5.load(range.reset(pointer + 48));
@@ -202,7 +213,7 @@ export class RcsModelObject {
     }
 
     ret.matrix = ret.header.getMatrix();
-    ret.loadParts(range);
+    ret.loadParts(range, version);
     return ret;
   }
 
@@ -211,10 +222,10 @@ export class RcsModelObject {
    * header already describes. Each pointer names a record whose mesh header
    * sits at +48.
    */
-  private loadParts(range: BufferRange) {
-    const offsets = this.header.getPartOffsets();
+  private loadParts(range: BufferRange, version: number) {
+    const offsets = this.header.getPartOffsets(version);
     for (const pointer of offsets.slice(1)) {
-      this.parts.push(RcsModelPart.load(range.reset(), pointer));
+      this.parts.push(RcsModelPart.load(range.reset(), pointer, version));
     }
   }
 }
@@ -655,7 +666,12 @@ export class RcsModelTexture {
       ret.filename = "";
     } else {
       ret.filename = ret.range.reset().getCString(ret.offset_filename);
-      if (!ret.filename.startsWith("data/")) ret.filename = "";
+      // HD Fury stores the file's path, `data/.../grass.gtf`; WipEout HD the
+      // authored name, `Data/Environments/03_Track/textures/grass`, in its own
+      // case and without the extension. Files are opened case-insensitively,
+      // so only the extension needs adding.
+      if (!ret.filename.toLowerCase().startsWith("data/")) ret.filename = "";
+      else if (!ret.filename.split("/").pop()!.includes(".")) ret.filename += ".gtf";
     }
     return ret;
   }

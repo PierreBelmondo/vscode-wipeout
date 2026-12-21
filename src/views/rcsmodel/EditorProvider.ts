@@ -148,7 +148,7 @@ export class RcsModelEditorProvider implements vscode.CustomReadonlyEditorProvid
    */
   private async resolveUriCaseInsensitive(document: RcsModelDocument, filename: string): Promise<vscode.Uri> {
     let base: vscode.Uri;
-    if (filename.startsWith("data/")) {
+    if (filename.toLowerCase().startsWith("data/")) {
       base = document.root;
     } else if (filename.startsWith("/")) {
       return vscode.Uri.parse(filename);

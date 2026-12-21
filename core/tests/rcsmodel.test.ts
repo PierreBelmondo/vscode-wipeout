@@ -50,6 +50,11 @@ export default defineTest("RCSMODEL", "rcsmodel", (file) => {
     } else {
       failures.push(`object[${i}]: no mesh (type ${object.header.type})`);
     }
+    object.parts.forEach((part, j) => {
+      const m = part.mesh;
+      if (m instanceof RcsModelMesh1) checkBuffers(`object[${i}].part[${j}]`, m.info, m.vbo, m.ibo, failures);
+      else m.submeshes.forEach((sub, k) => checkBuffers(`object[${i}].part[${j}].submesh[${k}]`, m.info, sub.vbo, sub.ibo, failures));
+    });
   });
 
   if (failures.length > 0) {
