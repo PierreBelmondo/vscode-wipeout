@@ -1295,7 +1295,7 @@ export function createMaterial(
   // the same .rcsmaterial is drawn opaque by one entry and alpha-tested by the
   // next. Sharing one Three material between them would give both the state
   // of whichever was built first.
-  const rs = renderState ? `${renderState.alphaTest ? "t" : "-"}${renderState.blend}${renderState.sortedPass ? "s" : "-"}` : "";
+  const rs = renderState ? `${renderState.alphaTest ? "t" : renderState.alphaToCoverage ? "c" : "-"}${renderState.blend}${renderState.sortedPass ? "s" : "-"}` : "";
   const key = `${name}|${textures.map((t) => (t ? t.uuid : "-")).join(",")}|${(channelIds ?? []).join(",")}|${streams ? [...streams].sort().join(",") : ""}|${rs}`;
   const cached = materialCache.get(key);
   if (cached) return cached;

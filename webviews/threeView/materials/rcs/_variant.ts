@@ -595,10 +595,11 @@ export function makeVariant(
     ? rs.blend === "none" ? undefined : rs.blend
     : BLEND_MATERIALS.get(variant.material);
   const blends = blendMode !== undefined;
+  const coverage = rs?.alphaToCoverage === true;
 
   const fragSrc = PHONG_OVERRIDE
     ? phongFragment(diffuseUnit(variant.samplers))
-    : composeFragment(variant.frag, blends);
+    : composeFragment(variant.frag, blends || coverage);
   Object.assign(uniforms, declaredUniforms(vertSrc, uniforms));
   Object.assign(uniforms, declaredUniforms(fragSrc, uniforms));
   // Engine-injected constants this material is known to need; see
@@ -660,6 +661,9 @@ export function makeVariant(
       fragmentShader: fragSrc,
       uniforms,
       ...(writesAlpha ? { transparent: false, alphaTest: 0.5 } : {}),
+      // The program's alpha becomes MSAA coverage: see-through in proportion,
+      // depth-written and unsorted, as RSX draws it.
+      ...(coverage ? { alphaToCoverage: true } : {}),
       // Blend materials draw with their computed alpha over what is already
       // there; no depth write, so the hull behind the canopy still renders.
       ...(blends

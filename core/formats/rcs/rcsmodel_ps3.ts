@@ -704,6 +704,8 @@ export class RcsModelMaterialUnknown {
 export type RcsRenderState = {
   /** Discard below the alpha threshold (crowd sprites, fences). */
   alphaTest: boolean;
+  /** Coverage from alpha: translucent with no sorting (glass, foliage). */
+  alphaToCoverage: boolean;
   /** "alpha" = source-over, "additive" = added to the frame, "none" = opaque. */
   blend: "none" | "alpha" | "additive";
   /** Drawn in the sorted transparent pass rather than the main one. */
@@ -734,9 +736,11 @@ export class RcsModelMaterial {
    *                         uv_anim_diffuse_alpha -- foliage and alpha
    *                         lamberts, with no KIL in any of their fragment
    *                         programs (none exists in the whole corpus), so
-   *                         their cutout has to be state: alpha-to-coverage,
-   *                         most likely. Treated as alpha test here, the
-   *                         nearest thing the viewer can draw.
+   *                         their cutout has to be state: alpha-to-coverage.
+   *                         Alone, it is drawn as that: WipEout HD sets it on
+   *                         every glass and window lambert, whose textures are
+   *                         73-93% below alpha 0.5, and an alpha test at 0.5
+   *                         deleted the panes. With bit 1 it stays a test.
    *                 bit 0   set on 127 materials, three quarters of them
    *                         transparency-related but also on hundreds of
    *                         opaque-looking lambert entries. NOT decoded: read
@@ -770,7 +774,8 @@ export class RcsModelMaterial {
     const [b0] = this.blendWords;
     const blend: RcsRenderState["blend"] = b0 === 0x01 ? "additive" : this.pass === 0x01 || this.blendWords[2] === 0x01 || b0 === 0x02 ? "alpha" : "none";
     return {
-      alphaTest: (this.flags & 0x02) !== 0 || (this.flags & 0x80) !== 0,
+      alphaTest: (this.flags & 0x02) !== 0,
+      alphaToCoverage: (this.flags & 0x80) !== 0 && (this.flags & 0x02) === 0,
       blend,
       sortedPass: this.pass === 0x01,
       raw: { flags: this.flags, blend: this.blendWords, pass: this.pass },

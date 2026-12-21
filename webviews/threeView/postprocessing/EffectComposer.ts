@@ -29,7 +29,10 @@ class EffectComposer {
       this._width = size.width;
       this._height = size.height;
 
-      renderTarget = new THREE.WebGLRenderTarget(this._width * this._pixelRatio, this._height * this._pixelRatio);
+      // Multisampled, like the canvas (antialias: true): alpha-to-coverage
+      // materials -- WipEout HD's glass -- need samples to be see-through,
+      // and on a single-sample target they cut out at 0.5 and vanish.
+      renderTarget = new THREE.WebGLRenderTarget(this._width * this._pixelRatio, this._height * this._pixelRatio, { samples: 4 });
       renderTarget.texture.name = "EffectComposer.rt1";
     } else {
       this._pixelRatio = 1;
