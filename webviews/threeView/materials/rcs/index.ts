@@ -1289,8 +1289,8 @@ export function createMaterial(
   streams?: Set<number>,
   renderState?: RcsRenderState,
   /**
-   * False for PS5/Vita models. Every factory runs a PS3 vertex program that
-   * reads the per-stream buffers only the PS3 loader builds; on a PS5 mesh it
+   * False for PS4/Vita models. Every factory runs a PS3 vertex program that
+   * reads the per-stream buffers only the PS3 loader builds; on a PS4 mesh it
    * binds nothing and every vertex collapses, so the model draws nothing.
    */
   ps3Programs = true
@@ -1302,7 +1302,7 @@ export function createMaterial(
   // next. Sharing one Three material between them would give both the state
   // of whichever was built first.
   const rs = renderState ? `${renderState.alphaTest ? "t" : renderState.alphaToCoverage ? "c" : "-"}${renderState.blend}${renderState.sortedPass ? "s" : "-"}` : "";
-  const key = `${ps3Programs ? "" : "ps5:"}${name}|${textures.map((t) => (t ? t.uuid : "-")).join(",")}|${(channelIds ?? []).join(",")}|${streams ? [...streams].sort().join(",") : ""}|${rs}`;
+  const key = `${ps3Programs ? "" : "ps4:"}${name}|${textures.map((t) => (t ? t.uuid : "-")).join(",")}|${(channelIds ?? []).join(",")}|${streams ? [...streams].sort().join(",") : ""}|${rs}`;
   const cached = materialCache.get(key);
   if (cached) return cached;
 

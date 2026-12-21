@@ -7,7 +7,7 @@ import { GNF } from "@core/formats/gnf";
 import { Loader } from ".";
 import { facesToCubeTexture, mipmapsToTexture } from "../utils";
 import { RcsModel, RcsModelIBO, RcsModelMaterial, RcsModelMesh1, RcsModelMesh5, RcsModelObject, RcsModelPart, RcsModelVBO } from "@core/formats/rcs";
-import { RcsModelPS5, RcsModelPS5Material } from "@core/formats/rcs/rcsmodel_ps5";
+import { RcsModelPS4, RcsModelPS4Material } from "@core/formats/rcs/rcsmodel_ps4";
 import type { RcsRenderState } from "@core/formats/rcs/rcsmodel_ps3";
 import { World } from "../worlds";
 import { createMaterial, setEnvSettings, GENERATED_NAMES, ONLY_GENERATED_MATERIALS, resolveMaterialName } from "../materials/rcs";
@@ -106,12 +106,12 @@ type TextureChannel = {
  */
 class RcsMaterial {
   world: World;
-  rcsMaterial: RcsModelMaterial | RcsModelPS5Material;
+  rcsMaterial: RcsModelMaterial | RcsModelPS4Material;
   meshes: THREE.Mesh[] = [];
   textureChannels: TextureChannel[] = [];
   material?: THREE.Material;
 
-  constructor(world: World, material: RcsModelMaterial | RcsModelPS5Material) {
+  constructor(world: World, material: RcsModelMaterial | RcsModelPS4Material) {
     this.world = world;
     this.rcsMaterial = material;
   }
@@ -200,10 +200,10 @@ class RcsMaterial {
       }
     }
     // The file's own render state for THIS instance -- blend mode, alpha test,
-    // pass -- when the format carries one (PS3 does; the PS5/Vita record has
+    // pass -- when the format carries one (PS3 does; the PS4/Vita record has
     // not been decoded for it, and those fall back to the name lists).
     const renderState = (this.rcsMaterial as { renderState?: RcsRenderState }).renderState;
-    this.material = createMaterial(this.basename, textures, channelIds, streams, renderState, !(this.rcsMaterial instanceof RcsModelPS5Material));
+    this.material = createMaterial(this.basename, textures, channelIds, streams, renderState, !(this.rcsMaterial instanceof RcsModelPS4Material));
 
     // The authored shader constants, by uniform NAME. The channel id is the
     // hash of that name -- the same hash the shader's uniform table carries --
@@ -550,11 +550,11 @@ export class RCSModelLoader extends Loader {
     if (!world.userdata.filename) world.userdata.filename = filename;
     const magic = new DataView(arrayBuffer).getUint32(0, true);
     api.log(`[RCSModelLoader] loading ${filename} (${arrayBuffer.byteLength} bytes, magic=0x${magic.toString(16)})`);
-    if (RcsModelPS5.canLoad(arrayBuffer)) {
-      const model = RcsModelPS5.load(arrayBuffer);
-      api.log(`[RCSModelLoader] PS5/Vita: ${model.shapes.length} shapes, ${model.meshes.length} meshes, ${model.materials.length} materials`);
-      this.loadMaterialsPS5(world, model);
-      this.loadScenePS5(world, model);
+    if (RcsModelPS4.canLoad(arrayBuffer)) {
+      const model = RcsModelPS4.load(arrayBuffer);
+      api.log(`[RCSModelLoader] PS4/Vita: ${model.shapes.length} shapes, ${model.meshes.length} meshes, ${model.materials.length} materials`);
+      this.loadMaterialsPS4(world, model);
+      this.loadScenePS4(world, model);
       await this.resolveMaterials();
     } else {
       const model = RcsModel.load(arrayBuffer);
@@ -879,17 +879,17 @@ export class RCSModelLoader extends Loader {
     return group;
   }
 
-  private loadMaterialsPS5(world: World, model: RcsModelPS5) {
-    for (const ps5Mat of model.materials) {
-      const material = new RcsMaterial(world, ps5Mat);
+  private loadMaterialsPS4(world: World, model: RcsModelPS4) {
+    for (const ps4Mat of model.materials) {
+      const material = new RcsMaterial(world, ps4Mat);
       this.materials.push(material);
 
-      for (const tex of ps5Mat.textures) {
+      for (const tex of ps4Mat.textures) {
         if (!tex.filename.startsWith("data")) {
-          api.log(`[RCSModelLoader] skipping texture (no data prefix): "${tex.filename}" for material "${ps5Mat.name}"`);
+          api.log(`[RCSModelLoader] skipping texture (no data prefix): "${tex.filename}" for material "${ps4Mat.name}"`);
           continue;
         }
-        // A PS5/Vita texture record carries no channel id, so every channel is
+        // A PS4/Vita texture record carries no channel id, so every channel is
         // registered as 0 and the slot order alone identifies it -- as it has
         // always been on this path.
         material.registerTexture(0, tex.filename);
@@ -898,7 +898,7 @@ export class RCSModelLoader extends Loader {
     api.log(`[RCSModelLoader] ${this.materials.length} materials queued`);
   }
 
-  private loadScenePS5(world: World, model: RcsModelPS5) {
+  private loadScenePS4(world: World, model: RcsModelPS4) {
     let loaded = 0, skipped = 0;
     for (let i = 0; i < model.shapes.length; i++) {
       const shape = model.shapes[i];
@@ -942,10 +942,10 @@ export class RCSModelLoader extends Loader {
       // Link mesh to its material
       const matIdx = shape.material_index;
       if (matIdx >= 0 && matIdx < model.materials.length) {
-        const ps5Mat = model.materials[matIdx];
+        const ps4Mat = model.materials[matIdx];
         for (const candidate of this.materials) {
           // Identity, not id -- see loadMesh1.
-          if (candidate.rcsMaterial === ps5Mat) {
+          if (candidate.rcsMaterial === ps4Mat) {
             candidate.linkMesh(threeMesh);
             break;
           }
@@ -954,7 +954,7 @@ export class RCSModelLoader extends Loader {
 
       world.scene.add(threeMesh);
     }
-    api.log(`[RCSModelLoader] PS5/Vita scene: ${loaded} loaded, ${skipped} skipped (shapes.length=${model.shapes.length}, meshes.length=${model.meshes.length})`);
+    api.log(`[RCSModelLoader] PS4/Vita scene: ${loaded} loaded, ${skipped} skipped (shapes.length=${model.shapes.length}, meshes.length=${model.meshes.length})`);
   }
 
   loadBO(vbo: RcsModelVBO, ibo: RcsModelIBO) {

@@ -75,7 +75,7 @@ export class PsarcManifest {
   static load(buffer: ArrayBuffer): PsarcManifest {
     const ret = new PsarcManifest();
 
-    // PS3 separates names with "\n", PS5 with "\0"
+    // PS3 separates names with "\n", PS4 with "\0"
     const text = new TextDecoder().decode(new Uint8Array(buffer));
     ret.names = text.split("\0").join("\n").split("\n").filter((name) => name.length > 0);
     return ret;

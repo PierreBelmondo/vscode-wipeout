@@ -1,23 +1,23 @@
 /**
- * PS5 / PSVita rcsmodel parser — magic 0xCA5CADED ("CASCADED")
+ * PS4 / PSVita rcsmodel parser — magic 0xCA5CADED ("CASCADED")
  *
  * Little-endian. Two sections:
  *   Section 1 (scene graph nodes, materials, transform matrices)
  *   Section 2 (raw geometry: index + vertex buffers)
  *
  * File layout (russian-doll structure):
- *   [RcsModelPS5Header]                    0x00–0x1f
- *     [RcsModelPS5SectionDef[]]            0x20–0x5f  (section_count × 0x20)
- *     [RcsModelPS5RelocTable]              0x60–data_offset
- *   [RcsModelPS5Data]                      data_offset–EOF
- *     [RcsModelPS5DataHeader]              +0x00–0x4f
- *     [RcsModelPS5SceneGraphSection]       section 1 (hash 0xe35e00df)
+ *   [RcsModelPS4Header]                    0x00–0x1f
+ *     [RcsModelPS4SectionDef[]]            0x20–0x5f  (section_count × 0x20)
+ *     [RcsModelPS4RelocTable]              0x60–data_offset
+ *   [RcsModelPS4Data]                      data_offset–EOF
+ *     [RcsModelPS4DataHeader]              +0x00–0x4f
+ *     [RcsModelPS4SceneGraphSection]       section 1 (hash 0xe35e00df)
  *       materials[], geoMetas[]
- *     [RcsModelPS5GeometrySection]         section 2 (hash 0xe9f17935)
+ *     [RcsModelPS4GeometrySection]         section 2 (hash 0xe9f17935)
  *       shapes[], meshes[]
  *
  * Two sub-variants share the same magic (0xCA5CADED), distinguished by header[0x04]:
- *   PS5:    header[0x04] = 0x00000100  (256 lookup-table slots)
+ *   PS4:    header[0x04] = 0x00000100  (256 lookup-table slots)
  *   PSVita: header[0x04] = 0x00000000
  *
  * PSVita vertex formats (stride in bytes, element order varies — use vtxdef):
@@ -30,7 +30,7 @@
  *   stride=44:  [f32×3 pos][i8×4 normal][i8×4 tangent][f32 ???][f16×2 uv][f32×4 extra] (no colour)
  *   stride=52:  [f32×3 pos][i8×4 normal][i8×4 tangent][u8×4 rgba][f32×2 uv1][f32×2 uv2][f32×3 extra]
  *
- * PS5 vertex formats (stride in bytes):
+ * PS4 vertex formats (stride in bytes):
  *   stride=20:  [f32×3 pos][i8×4 normal][f16×2 uv]                        (no colour)
  *   stride=24:  [f32×3 pos][i8×4 normal][u8×4 rgba][f16×2 uv]
  *   stride=28:  [f32×3 pos][i8×4 normal][i8×4 tangent][u8×4 rgba][f16×2 uv]
@@ -38,7 +38,7 @@
 
 import { BufferRange } from "@core/utils/range";
 
-export const PS5_RCSMODEL_MAGIC = 0xca5caded;
+export const PS4_RCSMODEL_MAGIC = 0xca5caded;
 
 /** Known section type hashes. */
 const SECTION_HASH_SCENE_GRAPH = 0xe35e00df;
@@ -156,7 +156,7 @@ class VtxDef {
 // Section definition (0x20 bytes each, stored at header+0x20)
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5SectionDef {
+export class RcsModelPS4SectionDef {
   hash        = 0;
   size        = 0;
   field08     = 0;
@@ -164,8 +164,8 @@ export class RcsModelPS5SectionDef {
 
   static readonly SIZE = 0x20;
 
-  static load(range: BufferRange, offset: number): RcsModelPS5SectionDef {
-    const ret = new RcsModelPS5SectionDef();
+  static load(range: BufferRange, offset: number): RcsModelPS4SectionDef {
+    const ret = new RcsModelPS4SectionDef();
     ret.hash        = range.getUint32(offset + 0x00);
     ret.size        = range.getUint32(offset + 0x04);
     ret.field08     = range.getUint32(offset + 0x08);
@@ -178,14 +178,14 @@ export class RcsModelPS5SectionDef {
 // Relocation table — N × u64 entries between section defs and section data
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5RelocTable {
+export class RcsModelPS4RelocTable {
   entries: [lo: number, hi: number][] = [];
   range!: BufferRange;
 
   get count() { return this.entries.length; }
 
-  static load(range: BufferRange, offset: number, count: number): RcsModelPS5RelocTable {
-    const ret = new RcsModelPS5RelocTable();
+  static load(range: BufferRange, offset: number, count: number): RcsModelPS4RelocTable {
+    const ret = new RcsModelPS4RelocTable();
     ret.range = range.slice(offset, offset + count * 8);
     for (let i = 0; i < count; i++) {
       const off = i * 8;
@@ -199,20 +199,20 @@ export class RcsModelPS5RelocTable {
 // File header
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5Header {
+export class RcsModelPS4Header {
   range!: BufferRange;
   magic               = 0;
-  lookup_table_slots  = 0; // 256 on PS5, 0 on PSVita
+  lookup_table_slots  = 0; // 256 on PS4, 0 on PSVita
   section_count       = 0; // 2
   data_offset         = 0; // absolute file offset of data region
   reloc_table_offset  = 0; // absolute file offset of relocation table (0x60)
-  sections: RcsModelPS5SectionDef[] = [];
-  relocTable!: RcsModelPS5RelocTable;
+  sections: RcsModelPS4SectionDef[] = [];
+  relocTable!: RcsModelPS4RelocTable;
 
   get isVita() { return this.lookup_table_slots === 0; }
 
-  static load(range: BufferRange): RcsModelPS5Header {
-    const ret = new RcsModelPS5Header();
+  static load(range: BufferRange): RcsModelPS4Header {
+    const ret = new RcsModelPS4Header();
     ret.range               = range.slice(0, 0x20);
     ret.magic               = range.getUint32(0x00);
     ret.lookup_table_slots  = range.getUint32(0x04);
@@ -221,11 +221,11 @@ export class RcsModelPS5Header {
     ret.reloc_table_offset  = range.getUint32(0x10);
 
     for (let i = 0; i < ret.section_count; i++) {
-      ret.sections.push(RcsModelPS5SectionDef.load(range, 0x20 + i * RcsModelPS5SectionDef.SIZE));
+      ret.sections.push(RcsModelPS4SectionDef.load(range, 0x20 + i * RcsModelPS4SectionDef.SIZE));
     }
 
     const totalReloc = ret.sections.reduce((sum, s) => sum + s.reloc_count, 0);
-    ret.relocTable = RcsModelPS5RelocTable.load(range, ret.reloc_table_offset, totalReloc);
+    ret.relocTable = RcsModelPS4RelocTable.load(range, ret.reloc_table_offset, totalReloc);
 
     return ret;
   }
@@ -239,7 +239,7 @@ export class RcsModelPS5Header {
 // Data header (first 0x50 bytes of data region)
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5DataHeader {
+export class RcsModelPS4DataHeader {
   range!: BufferRange;
 
   version              = 0; // +0x00  (0x51060001)
@@ -257,21 +257,21 @@ export class RcsModelPS5DataHeader {
   shape_table_offset   = 0; // shape pointer table
   field30              = 0;
   field3c              = 0;
-  material_count       = 0; // Vita: +0x44, PS5: +0x70
-  material_table_offset = 0; // Vita: +0x48, PS5: +0x78
+  material_count       = 0; // Vita: +0x44, PS4: +0x70
+  material_table_offset = 0; // Vita: +0x48, PS4: +0x78
 
   // Parsed sub-structures
   node_hashes:  number[] = [];   // hash table 1
   shape_hashes: number[] = [];   // hash table 2
-  transforms:   RcsModelPS5Matrix[] = [];
+  transforms:   RcsModelPS4Matrix[] = [];
   shape_ptrs:   number[] = [];   // offsets to node entries
 
   static readonly SIZE_VITA = 0x50;
-  static readonly SIZE_PS5  = 0x98;
+  static readonly SIZE_PS4  = 0x98;
 
-  static load(range: BufferRange, isVita: boolean): RcsModelPS5DataHeader {
-    const ret = new RcsModelPS5DataHeader();
-    const hdrSize = isVita ? RcsModelPS5DataHeader.SIZE_VITA : RcsModelPS5DataHeader.SIZE_PS5;
+  static load(range: BufferRange, isVita: boolean): RcsModelPS4DataHeader {
+    const ret = new RcsModelPS4DataHeader();
+    const hdrSize = isVita ? RcsModelPS4DataHeader.SIZE_VITA : RcsModelPS4DataHeader.SIZE_PS4;
     ret.range = range.slice(0, hdrSize);
 
     ret.version          = range.getUint32(0x00);
@@ -295,7 +295,7 @@ export class RcsModelPS5DataHeader {
       ret.material_count       = range.getUint32(0x44);
       ret.material_table_offset = range.getUint32(0x48);
     } else {
-      // PS5: 64-bit aligned offset fields
+      // PS4: 64-bit aligned offset fields
       ret.hash_table1_offset   = range.getUint64(0x18)[0];
       ret.hash_table2_offset   = range.getUint64(0x20)[0];
       ret.transforms_offset    = range.getUint64(0x28)[0];
@@ -321,11 +321,11 @@ export class RcsModelPS5DataHeader {
 
     // Parse transform matrices
     for (let i = 0; i < nodeCount; i++) {
-      ret.transforms.push(RcsModelPS5Matrix.load(range, ret.transforms_offset + i * 64));
+      ret.transforms.push(RcsModelPS4Matrix.load(range, ret.transforms_offset + i * 64));
     }
 
     // Parse shape pointer table
-    const ptrStride = isVita ? 4 : 8; // PS5 uses u64-aligned pointers
+    const ptrStride = isVita ? 4 : 8; // PS4 uses u64-aligned pointers
     for (let i = 0; i < ret.shape_count; i++) {
       ret.shape_ptrs.push(range.getUint32(ret.shape_table_offset + i * ptrStride));
     }
@@ -338,18 +338,18 @@ export class RcsModelPS5DataHeader {
 // Base data section — one contiguous section within the data region
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5DataSection {
+export class RcsModelPS4DataSection {
   range!: BufferRange;
   hash = 0;
 
-  static load(range: BufferRange, def: RcsModelPS5SectionDef, isVita: boolean, shapePtrs: number[] = []): RcsModelPS5DataSection {
+  static load(range: BufferRange, def: RcsModelPS4SectionDef, isVita: boolean, shapePtrs: number[] = []): RcsModelPS4DataSection {
     switch (def.hash) {
       case SECTION_HASH_SCENE_GRAPH:
-        return RcsModelPS5SceneGraphSection.load(range, def, isVita, shapePtrs);
+        return RcsModelPS4SceneGraphSection.load(range, def, isVita, shapePtrs);
       case SECTION_HASH_GEOMETRY:
-        return RcsModelPS5GeometrySection.load(range, def);
+        return RcsModelPS4GeometrySection.load(range, def);
       default: {
-        const ret = new RcsModelPS5DataSection();
+        const ret = new RcsModelPS4DataSection();
         ret.range = range;
         ret.hash = def.hash;
         return ret;
@@ -362,12 +362,12 @@ export class RcsModelPS5DataSection {
 // Scene graph section (hash 0xe35e00df) — contains materials + geo block metas
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5SceneGraphSection extends RcsModelPS5DataSection {
-  materials: RcsModelPS5Material[] = [];
+export class RcsModelPS4SceneGraphSection extends RcsModelPS4DataSection {
+  materials: RcsModelPS4Material[] = [];
   geoMetas: GeoMeta[] = [];
 
-  static override load(range: BufferRange, def: RcsModelPS5SectionDef, isVita: boolean, shapePtrs: number[] = []): RcsModelPS5SceneGraphSection {
-    const ret = new RcsModelPS5SceneGraphSection();
+  static override load(range: BufferRange, def: RcsModelPS4SectionDef, isVita: boolean, shapePtrs: number[] = []): RcsModelPS4SceneGraphSection {
+    const ret = new RcsModelPS4SceneGraphSection();
     ret.range = range;
     ret.hash = def.hash;
     ret.geoMetas = parseSceneGraph(range, isVita, shapePtrs);
@@ -380,12 +380,12 @@ export class RcsModelPS5SceneGraphSection extends RcsModelPS5DataSection {
 // Geometry section (hash 0xe9f17935) — raw IBO/VBO buffers
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5GeometrySection extends RcsModelPS5DataSection {
-  shapes: RcsModelPS5ShapeNode[] = [];
-  meshes: RcsModelPS5Mesh[] = [];
+export class RcsModelPS4GeometrySection extends RcsModelPS4DataSection {
+  shapes: RcsModelPS4ShapeNode[] = [];
+  meshes: RcsModelPS4Mesh[] = [];
 
-  static override load(range: BufferRange, def: RcsModelPS5SectionDef): RcsModelPS5GeometrySection {
-    const ret = new RcsModelPS5GeometrySection();
+  static override load(range: BufferRange, def: RcsModelPS4SectionDef): RcsModelPS4GeometrySection {
+    const ret = new RcsModelPS4GeometrySection();
     ret.range = range;
     ret.hash = def.hash;
     // Shapes/meshes are populated later once scene graph metas are available
@@ -403,28 +403,28 @@ export class RcsModelPS5GeometrySection extends RcsModelPS5DataSection {
 // Data region — from data_offset to EOF, contains header + dispatched sections
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5Data {
+export class RcsModelPS4Data {
   range!: BufferRange;
-  header!: RcsModelPS5DataHeader;
-  sections: RcsModelPS5DataSection[] = [];
+  header!: RcsModelPS4DataHeader;
+  sections: RcsModelPS4DataSection[] = [];
 
-  get sceneGraph(): RcsModelPS5SceneGraphSection | undefined {
-    return this.sections.find((s): s is RcsModelPS5SceneGraphSection => s instanceof RcsModelPS5SceneGraphSection);
+  get sceneGraph(): RcsModelPS4SceneGraphSection | undefined {
+    return this.sections.find((s): s is RcsModelPS4SceneGraphSection => s instanceof RcsModelPS4SceneGraphSection);
   }
 
-  get geometry(): RcsModelPS5GeometrySection | undefined {
-    return this.sections.find((s): s is RcsModelPS5GeometrySection => s instanceof RcsModelPS5GeometrySection);
+  get geometry(): RcsModelPS4GeometrySection | undefined {
+    return this.sections.find((s): s is RcsModelPS4GeometrySection => s instanceof RcsModelPS4GeometrySection);
   }
 
-  static load(range: BufferRange, sectionDefs: RcsModelPS5SectionDef[], isVita: boolean): RcsModelPS5Data {
-    const ret = new RcsModelPS5Data();
+  static load(range: BufferRange, sectionDefs: RcsModelPS4SectionDef[], isVita: boolean): RcsModelPS4Data {
+    const ret = new RcsModelPS4Data();
     ret.range  = range;
-    ret.header = RcsModelPS5DataHeader.load(range, isVita);
+    ret.header = RcsModelPS4DataHeader.load(range, isVita);
 
     let off = 0;
     for (const def of sectionDefs) {
       const secRange = range.slice(off, off + def.size);
-      ret.sections.push(RcsModelPS5DataSection.load(secRange, def, isVita, ret.header.shape_ptrs));
+      ret.sections.push(RcsModelPS4DataSection.load(secRange, def, isVita, ret.header.shape_ptrs));
       off += def.size;
     }
 
@@ -447,17 +447,17 @@ export class RcsModelPS5Data {
 // 4×4 transform matrix
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5Matrix {
+export class RcsModelPS4Matrix {
   elements: number[] = [];
 
-  static identity(): RcsModelPS5Matrix {
-    const ret = new RcsModelPS5Matrix();
+  static identity(): RcsModelPS4Matrix {
+    const ret = new RcsModelPS4Matrix();
     ret.elements = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
     return ret;
   }
 
-  static load(range: BufferRange, absOff: number): RcsModelPS5Matrix {
-    const ret = new RcsModelPS5Matrix();
+  static load(range: BufferRange, absOff: number): RcsModelPS4Matrix {
+    const ret = new RcsModelPS4Matrix();
     for (let i = 0; i < 16; i++) {
       ret.elements.push(range.getFloat32(absOff + i * 4));
     }
@@ -469,10 +469,10 @@ export class RcsModelPS5Matrix {
 // Shape node
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5ShapeNode {
+export class RcsModelPS4ShapeNode {
   name           = "";
   externalId     = 0;
-  local_matrix   = RcsModelPS5Matrix.identity();
+  local_matrix   = RcsModelPS4Matrix.identity();
   parent_index   = -1;
   index_count    = 0;
   vert_count     = 0;
@@ -485,7 +485,7 @@ export class RcsModelPS5ShapeNode {
 // Material (PSVita)
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5Material {
+export class RcsModelPS4Material {
   range!: BufferRange;
   hash            = 0;
   rcsmaterialPath = "";
@@ -499,12 +499,12 @@ export class RcsModelPS5Material {
   get filename(): string { return this.rcsmaterialPath; }
 
   /** Compatibility with RcsModelMaterial — texture list */
-  get textures(): RcsModelPS5Texture[] {
-    return this.texturePaths.map(p => new RcsModelPS5Texture(p));
+  get textures(): RcsModelPS4Texture[] {
+    return this.texturePaths.map(p => new RcsModelPS4Texture(p));
   }
 
-  static load(section: BufferRange, offset: number, isVita: boolean): RcsModelPS5Material {
-    const ret = new RcsModelPS5Material();
+  static load(section: BufferRange, offset: number, isVita: boolean): RcsModelPS4Material {
+    const ret = new RcsModelPS4Material();
     ret.range = section.slice(offset);
 
     if (isVita) {
@@ -522,7 +522,7 @@ export class RcsModelPS5Material {
         }
       }
     } else {
-      // PS5: 64-bit aligned pointers
+      // PS4: 64-bit aligned pointers
       ret.hash = section.getUint32(offset + 0x00);
       ret.rcsmaterialPath = section.getCString(section.getUint32(offset + 0x08));
       ret.name = section.getCString(section.getUint32(offset + 0x30));
@@ -544,10 +544,10 @@ export class RcsModelPS5Material {
 }
 
 // ---------------------------------------------------------------------------
-// Texture ref (PS5/Vita) — compatibility wrapper matching RcsModelTexture
+// Texture ref (PS4/Vita) — compatibility wrapper matching RcsModelTexture
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5Texture {
+export class RcsModelPS4Texture {
   filename: string;
   constructor(filename: string) {
     this.filename = filename;
@@ -558,20 +558,20 @@ export class RcsModelPS5Texture {
 // IBO / VBO / Mesh
 // ---------------------------------------------------------------------------
 
-export class RcsModelPS5IBO {
+export class RcsModelPS4IBO {
   indices: number[] = [];
 }
 
-export class RcsModelPS5VBO {
+export class RcsModelPS4VBO {
   positions: number[] = [];
   normals:   number[] = [];
   colors:    number[] = [];
   uvs:       number[] = [];
 }
 
-export class RcsModelPS5Mesh {
-  ibo = new RcsModelPS5IBO();
-  vbo = new RcsModelPS5VBO();
+export class RcsModelPS4Mesh {
+  ibo = new RcsModelPS4IBO();
+  vbo = new RcsModelPS4VBO();
 }
 
 // ---------------------------------------------------------------------------
@@ -595,19 +595,19 @@ interface GeoMeta {
 // Top-level model
 // ═══════════════════════════════════════════════════════════════════════════
 
-export class RcsModelPS5 {
-  header!: RcsModelPS5Header;
-  data!: RcsModelPS5Data;
+export class RcsModelPS4 {
+  header!: RcsModelPS4Header;
+  data!: RcsModelPS4Data;
   parseErrors: string[] = [];
 
   /** Convenience: materials from the scene graph section. */
-  get materials(): RcsModelPS5Material[] { return this.data.sceneGraph?.materials ?? []; }
+  get materials(): RcsModelPS4Material[] { return this.data.sceneGraph?.materials ?? []; }
 
   /** Convenience: shapes from the geometry section. */
-  get shapes(): RcsModelPS5ShapeNode[] { return this.data.geometry?.shapes ?? []; }
+  get shapes(): RcsModelPS4ShapeNode[] { return this.data.geometry?.shapes ?? []; }
 
   /** Convenience: meshes from the geometry section (parallel to shapes). */
-  get meshes(): RcsModelPS5Mesh[] { return this.data.geometry?.meshes ?? []; }
+  get meshes(): RcsModelPS4Mesh[] { return this.data.geometry?.meshes ?? []; }
 
   /** Convenience: all unique .gxt texture paths from materials. */
   get texturePaths(): string[] {
@@ -620,22 +620,22 @@ export class RcsModelPS5 {
     return paths;
   }
 
-  static readonly MAGIC = PS5_RCSMODEL_MAGIC;
+  static readonly MAGIC = PS4_RCSMODEL_MAGIC;
 
   static canLoad(buffer: ArrayBuffer): boolean {
     if (buffer.byteLength < 4) return false;
     const view = new DataView(buffer);
-    return view.getUint32(0, true) === PS5_RCSMODEL_MAGIC;
+    return view.getUint32(0, true) === PS4_RCSMODEL_MAGIC;
   }
 
-  static load(buffer: ArrayBuffer): RcsModelPS5 {
-    const ret   = new RcsModelPS5();
+  static load(buffer: ArrayBuffer): RcsModelPS4 {
+    const ret   = new RcsModelPS4();
     const range = new BufferRange(buffer);
 
-    ret.header = RcsModelPS5Header.load(range);
+    ret.header = RcsModelPS4Header.load(range);
 
     const dataRange = range.slice(ret.header.data_offset);
-    ret.data = RcsModelPS5Data.load(dataRange, ret.header.sections, ret.header.isVita);
+    ret.data = RcsModelPS4Data.load(dataRange, ret.header.sections, ret.header.isVita);
 
     return ret;
   }
@@ -654,15 +654,15 @@ export class RcsModelPS5 {
 // Texture entry (0x18 bytes): +0x10: gxt_path_ptr
 // ---------------------------------------------------------------------------
 
-function parseMaterials(sec1: BufferRange, isVita: boolean): RcsModelPS5Material[] {
+function parseMaterials(sec1: BufferRange, isVita: boolean): RcsModelPS4Material[] {
   const matCount    = isVita ? sec1.getUint32(0x44) : sec1.getUint32(0x70);
   const matTableOff = isVita ? sec1.getUint32(0x48) : sec1.getUint32(0x78);
   const ptrStride   = isVita ? 4 : 8;
-  const materials: RcsModelPS5Material[] = [];
+  const materials: RcsModelPS4Material[] = [];
 
   for (let i = 0; i < matCount; i++) {
     const matPtr = sec1.getUint32(matTableOff + i * ptrStride);
-    materials.push(RcsModelPS5Material.load(sec1, matPtr, isVita));
+    materials.push(RcsModelPS4Material.load(sec1, matPtr, isVita));
   }
 
   return materials;
@@ -739,7 +739,7 @@ function parseSceneGraph(sec1: BufferRange, isVita: boolean, shapePtrs: number[]
         });
       }
     } else {
-      // PS5: single sentinel scan (unchanged)
+      // PS4: single sentinel scan (unchanged)
       let sentinel = -1;
       for (let off = ptr + NAME_OFF; off < sec1.size - 8; off += 4) {
         if (sec1.getUint32(off) === 0xffffffff && sec1.getUint32(off + 4) === 0x00000000) {
@@ -775,7 +775,7 @@ function parseSceneGraph(sec1: BufferRange, isVita: boolean, shapePtrs: number[]
 // ---------------------------------------------------------------------------
 
 function buildGeometry(
-  geo: RcsModelPS5GeometrySection,
+  geo: RcsModelPS4GeometrySection,
   sec2: BufferRange,
   candidates: GeoMeta[],
   isVita: boolean,
@@ -838,22 +838,22 @@ function buildGeometry(
     }
 
     // Build IBO
-    const ibo = new RcsModelPS5IBO();
+    const ibo = new RcsModelPS4IBO();
     for (let i = 0; i < c.index_count; i++) {
       ibo.indices.push(sec2.getUint16(c.ibo_sec2_off + i * 2));
     }
 
     // Build VBO
-    const vbo = new RcsModelPS5VBO();
+    const vbo = new RcsModelPS4VBO();
     if (vboSec2Off + c.vert_count * stride > sec2.size) {
       console.warn(`rcsmodel: skipped shape "${c.name}" — VBO out of bounds (vbo=0x${vboSec2Off.toString(16)}, vrt=${c.vert_count}, stride=${stride}, need=${vboSec2Off + c.vert_count * stride}, sec2=${sec2.size})`);
       continue;
     }
 
-    const shape          = new RcsModelPS5ShapeNode();
+    const shape          = new RcsModelPS4ShapeNode();
     shape.name           = c.name;
     shape.externalId     = c.externalId;
-    shape.local_matrix   = RcsModelPS5Matrix.identity();
+    shape.local_matrix   = RcsModelPS4Matrix.identity();
     shape.parent_index   = -1;
     shape.index_count    = c.index_count;
     shape.vert_count     = c.vert_count;
@@ -920,7 +920,7 @@ function buildGeometry(
           vbo.colors.push(255, 255, 255, 255);
         }
       } else {
-        // PS5
+        // PS4
         const rgbaOff = stride >= 28 ? 0x14 : 0x10;
         const uvOff   = stride === 20 ? 0x10 : stride === 28 ? 0x18 : 0x14;
         if (stride >= 24) {
@@ -935,7 +935,7 @@ function buildGeometry(
       }
     }
 
-    const mesh = new RcsModelPS5Mesh();
+    const mesh = new RcsModelPS4Mesh();
     mesh.ibo   = ibo;
     mesh.vbo   = vbo;
     geo.meshes.push(mesh);

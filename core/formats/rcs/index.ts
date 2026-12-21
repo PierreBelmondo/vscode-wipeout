@@ -1,12 +1,12 @@
 export * from "./rcsmodel_ps3";
-export * from "./rcsmodel_ps5";
+export * from "./rcsmodel_ps4";
 
 import { RcsModel } from "./rcsmodel_ps3";
-import { RcsModelPS5 } from "./rcsmodel_ps5";
+import { RcsModelPS4 } from "./rcsmodel_ps4";
 
-export type AnyRcsModel = RcsModel | RcsModelPS5;
+export type AnyRcsModel = RcsModel | RcsModelPS4;
 
 export function loadRcsModel(buffer: ArrayBuffer): AnyRcsModel {
-  if (RcsModelPS5.canLoad(buffer)) return RcsModelPS5.load(buffer);
+  if (RcsModelPS4.canLoad(buffer)) return RcsModelPS4.load(buffer);
   return RcsModel.load(buffer);
 }

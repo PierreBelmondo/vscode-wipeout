@@ -585,7 +585,7 @@ export function makeVariant(
   // Blend / cutout state. From the FILE when the model carries it -- the PS3
   // .rcsmodel stores it per material instance (see RcsModelMaterial.renderState
   // in core) -- and only otherwise from the name lists below, which predate
-  // that decode and remain as the fallback for the PS5/Vita record. The lists
+  // that decode and remain as the fallback for the PS4/Vita record. The lists
   // were wrong in both directions: mr_shopwin_reflecttranspemis is "transp" by
   // name and opaque by file; cf_cheap_crowd is listed as a cutout and the file
   // draws it plain.

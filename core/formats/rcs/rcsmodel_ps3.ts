@@ -930,7 +930,7 @@ export class RcsModel {
   object_unknown_table: RcsModelObjectUnknownTable;
 
   static canLoad(buffer: ArrayBuffer): boolean {
-    // PS3 format has no magic — detected by exclusion (not PS5)
+    // PS3 format has no magic — detected by exclusion (not PS4)
     if (buffer.byteLength < 4) return false;
     const view = new DataView(buffer);
     return view.getUint32(0, true) !== 0xca5caded;

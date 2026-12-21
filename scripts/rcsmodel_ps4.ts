@@ -1,7 +1,7 @@
 /**
- * Debug script for PS5/PSVita rcsmodel files.
+ * Debug script for PS4/PSVita rcsmodel files.
  *
- * Usage: npx tsx --tsconfig scripts/tsconfig.json scripts/rcsmodel_ps5.ts <command> [options]
+ * Usage: npx tsx --tsconfig scripts/tsconfig.json scripts/rcsmodel_ps4.ts <command> [options]
  *
  * Commands:
  *   dump <files...>       Scene graph + geometry dump
@@ -12,14 +12,14 @@ import * as fs from "fs";
 import { Command } from "commander";
 
 import {
-  RcsModelPS5,
-  RcsModelPS5Header,
-  RcsModelPS5RelocTable,
-  RcsModelPS5DataHeader,
-  RcsModelPS5SceneGraphSection,
-  RcsModelPS5GeometrySection,
-  RcsModelPS5Material,
-} from "@core/formats/rcs/rcsmodel_ps5";
+  RcsModelPS4,
+  RcsModelPS4Header,
+  RcsModelPS4RelocTable,
+  RcsModelPS4DataHeader,
+  RcsModelPS4SceneGraphSection,
+  RcsModelPS4GeometrySection,
+  RcsModelPS4Material,
+} from "@core/formats/rcs/rcsmodel_ps4";
 import type { BufferRange } from "@core/utils/range";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -90,7 +90,7 @@ const out = new Output();
 
 // ── Per-class dump functions ────────────────────────────────────────────────
 
-function dumpHeader(header: RcsModelPS5Header) {
+function dumpHeader(header: RcsModelPS4Header) {
   const r = header.range;
   if (gShowHex) {
     hexRowR(r, 0x00, 4, `magic = 0x${hex32(header.magic)}`);
@@ -125,7 +125,7 @@ function dumpHeader(header: RcsModelPS5Header) {
   out.br();
 }
 
-function dumpRelocTable(reloc: RcsModelPS5RelocTable) {
+function dumpRelocTable(reloc: RcsModelPS4RelocTable) {
   if (!gShowHex) return;
 
   const r = reloc.range;
@@ -151,7 +151,7 @@ function dumpRelocTable(reloc: RcsModelPS5RelocTable) {
   out.br();
 }
 
-function dumpDataHeader(dh: RcsModelPS5DataHeader, isVita: boolean) {
+function dumpDataHeader(dh: RcsModelPS4DataHeader, isVita: boolean) {
   if (!gShowHex) return;
 
   const r = dh.range;
@@ -162,7 +162,7 @@ function dumpDataHeader(dh: RcsModelPS5DataHeader, isVita: boolean) {
   hexRowR(r, 0x0c, 4, `field0c = 0x${hex32(dh.field0c)}`);
   hexRowR(r, 0x10, 4, `node_count = ${dh.node_count_lo} / ${dh.node_count_hi}`);
   hexRowR(r, 0x14, 4, `field14 = ${dh.field14}`);
-  console.log(`  ${"—".repeat(24)}  ${isVita ? "Vita (32-bit)" : "PS5 (64-bit)"}`);
+  console.log(`  ${"—".repeat(24)}  ${isVita ? "Vita (32-bit)" : "PS4 (64-bit)"}`);
 
   if (isVita) {
     hexRowR(r, 0x18, 4, `hash_table1_offset = 0x${hex32(dh.hash_table1_offset)}`);
@@ -205,7 +205,7 @@ function dumpDataHeader(dh: RcsModelPS5DataHeader, isVita: boolean) {
   out.br();
 }
 
-function dumpDataTables(dh: RcsModelPS5DataHeader, dataRange: BufferRange) {
+function dumpDataTables(dh: RcsModelPS4DataHeader, dataRange: BufferRange) {
   const r = dataRange;
 
   // Node hash table
@@ -282,7 +282,7 @@ function dumpDataTables(dh: RcsModelPS5DataHeader, dataRange: BufferRange) {
   out.br();
 }
 
-function dumpSceneGraph(sg: RcsModelPS5SceneGraphSection) {
+function dumpSceneGraph(sg: RcsModelPS4SceneGraphSection) {
   const r = sg.range;
 
   // Geo metas (sentinel-scanned nodes referencing geometry in section 2)
@@ -417,8 +417,8 @@ function dumpSceneGraph(sg: RcsModelPS5SceneGraphSection) {
 }
 
 function dumpGeometry(
-  geo: RcsModelPS5GeometrySection,
-  materials: RcsModelPS5Material[],
+  geo: RcsModelPS4GeometrySection,
+  materials: RcsModelPS4Material[],
   filter?: string,
 ) {
   out.h2(`Shapes (${geo.shapes.length})`);
@@ -504,8 +504,8 @@ function dumpGeometry(
 
 const program = new Command();
 program
-  .name("rcsmodel_ps5")
-  .description("PS5/PSVita rcsmodel research tool");
+  .name("rcsmodel_ps4")
+  .description("PS4/PSVita rcsmodel research tool");
 
 program
   .command("dump <files...>")
@@ -517,8 +517,8 @@ program
 
     for (const file of files) {
       const ab = read(file);
-      const model = RcsModelPS5.load(ab);
-      const variant = model.header.isVita ? "PSVita" : "PS5";
+      const model = RcsModelPS4.load(ab);
+      const variant = model.header.isVita ? "PSVita" : "PS4";
 
       out.h1(`${file}  (${variant}, ${ab.byteLength} bytes)`);
 
@@ -530,14 +530,14 @@ program
       for (let si = 0; si < model.data.sections.length; si++) {
         const sec = model.data.sections[si];
         const def = model.header.sections[si];
-        const typeName = sec instanceof RcsModelPS5SceneGraphSection ? "SceneGraph"
-          : sec instanceof RcsModelPS5GeometrySection ? "Geometry"
+        const typeName = sec instanceof RcsModelPS4SceneGraphSection ? "SceneGraph"
+          : sec instanceof RcsModelPS4GeometrySection ? "Geometry"
           : "Unknown";
         out.h1(`Data section #${si} - ${typeName} (hash:0x${hex32(def.hash)})  size=0x${def.size.toString(16)}  @ 0x${hex32(sec.range.begin)}`);
 
-        if (sec instanceof RcsModelPS5SceneGraphSection) {
+        if (sec instanceof RcsModelPS4SceneGraphSection) {
           dumpSceneGraph(sec);
-        } else if (sec instanceof RcsModelPS5GeometrySection) {
+        } else if (sec instanceof RcsModelPS4GeometrySection) {
           dumpGeometry(sec, model.materials, opts.filter);
         }
       }
@@ -557,7 +557,7 @@ program
   .action((files: string[]) => {
     for (const file of files) {
       const ab = read(file);
-      const model = RcsModelPS5.load(ab);
+      const model = RcsModelPS4.load(ab);
 
       out.h1(`${file}  (${model.materials.length} materials)`);
       out.push();

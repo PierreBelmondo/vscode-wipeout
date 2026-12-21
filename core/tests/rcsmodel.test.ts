@@ -6,7 +6,7 @@
  * and the rest built from index data. So beyond parsing, every mesh must decode
  * each of its vertex streams and index only vertices it has.
  *
- * PS5 and Vita models share the extension but not the format; they are skipped.
+ * PS4 and Vita models share the extension but not the format; they are skipped.
  */
 
 import { readFile, defineTest } from "./helper";
