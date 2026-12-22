@@ -92,7 +92,11 @@ export class GNF {
   textures = [] as GNMTexture[];
   mipmaps: Mipmaps = [];
 
-  static async load(buffer: ArrayBuffer): Promise<GNF> {
+  /**
+   * @param keepBC7 leave BC7 levels as (untiled) blocks, for a GPU that samples
+   * them itself. Decoding them here is most of a track's load time.
+   */
+  static async load(buffer: ArrayBuffer, keepBC7 = false): Promise<GNF> {
     const ret = new GNF();
     ret.range = new BufferRange(buffer);
 
@@ -100,7 +104,7 @@ export class GNF {
     if (ret.header.texture_count > 0) ret.textures.push(GNMTexture.load(ret.range.slice(0x10)));
 
     const dataRange = ret.range.slice(ret.header.data_offset);
-    if (ret.textures.length > 0) await ret.loadMipmaps(ret.textures[0], dataRange);
+    if (ret.textures.length > 0) await ret.loadMipmaps(ret.textures[0], dataRange, keepBC7);
     return ret;
   }
 
@@ -113,7 +117,7 @@ export class GNF {
    * uses the descriptor's pitch; a pow2-padded texture pads each level's
    * size up to a power of two and crops it back.
    */
-  async loadMipmaps(texture: GNMTexture, dataRange: BufferRange) {
+  async loadMipmaps(texture: GNMTexture, dataRange: BufferRange, keepBC7 = false) {
     this.mipmaps = [];
 
     const format = FORMATS.get(texture.dataFormat);
@@ -122,6 +126,7 @@ export class GNF {
       return;
     }
     const elementSize = format.block ? 4 : 1; // pixels per element side
+    const keepBlocks = keepBC7 && texture.dataFormat == SurfaceFormat.SURFMT_BC7 && GNF.selectsIdentity(texture);
 
     const layered = texture.type == GnmTextureType.TEXTURE_CUBEMAP || texture.type == GnmTextureType.TEXTURE_2D_ARRAY;
     let slices = layered ? texture.lastarray + 1 : 1;
@@ -143,6 +148,13 @@ export class GNF {
       const tiled = dataRange.getUint8Array(dataOffset, Math.min(surfaceSize, dataRange.size - dataOffset));
       const linear = detile(tiled, elementsX, elementsY, pitchElements, format.bytes);
 
+      dataOffset += surfaceSize * slices;
+
+      if (keepBlocks) {
+        this.mipmaps.push({ type: "BC7", width, height, data: linear });
+        continue;
+      }
+
       let rgba: Uint8ClampedArray;
       if ("decode" in format) {
         const blocks = (linear.buffer as ArrayBuffer).slice(linear.byteOffset, linear.byteOffset + linear.byteLength);
@@ -153,8 +165,6 @@ export class GNF {
       }
       GNF.select(rgba, texture);
       this.mipmaps.push({ type: "RGBA", width, height, data: rgba });
-
-      dataOffset += surfaceSize * slices;
     }
   }
 
@@ -189,13 +199,17 @@ export class GNF {
     return rgba;
   }
 
+  static selectsIdentity(texture: GNMTexture): boolean {
+    return [texture.dstselx, texture.dstsely, texture.dstselz, texture.dstselw].every((s, i) => s == SEL_X + i);
+  }
+
   /**
    * Apply the descriptor's dst_sel: each output channel takes a component
    * (X-W) or a constant.
    */
   static select(rgba: Uint8ClampedArray, texture: GNMTexture) {
+    if (GNF.selectsIdentity(texture)) return;
     const sel = [texture.dstselx, texture.dstsely, texture.dstselz, texture.dstselw];
-    if (sel.every((s, i) => s == SEL_X + i)) return;
     const src = [0, 0, 0, 0];
     for (let i = 0; i < rgba.length; i += 4) {
       for (let c = 0; c < 4; c++) src[c] = rgba[i + c];

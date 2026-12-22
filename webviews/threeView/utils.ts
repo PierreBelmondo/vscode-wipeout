@@ -93,6 +93,18 @@ function toArrayBuffer(data: Uint8Array | Uint8ClampedArray): ArrayBuffer {
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
 }
 
+let bc7Support: boolean | undefined;
+
+/** Whether the GPU samples BC7 itself. Asked once, on a throwaway context. */
+export function gpuSupportsBC7(): boolean {
+  if (bc7Support === undefined) {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    bc7Support = !!gl?.getExtension("EXT_texture_compression_bptc");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  return bc7Support;
+}
+
 export function mipmapsToTexture(mipmaps: Mipmaps): THREE.Texture {
   let textures: THREE.Texture[] = [];
 
@@ -115,6 +127,14 @@ export function mipmapsToTexture(mipmaps: Mipmaps): THREE.Texture {
 
   let texture: THREE.Texture;
   switch (first.type) {
+    case "BC7": {
+      // Three allocates immutable storage for exactly these levels, so a chain
+      // that stops short of 1x1 still samples.
+      const chain = mipmaps.map((m) => ({ data: m.data, width: m.width, height: m.height }));
+      texture = new THREE.CompressedTexture(chain as unknown as ImageData[], first.width, first.height, THREE.RGBA_BPTC_Format);
+      texture.minFilter = mipmaps.length > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      break;
+    }
     case "DXT1":
     case "DXT3":
     case "DXT5": {

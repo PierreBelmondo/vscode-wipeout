@@ -5,7 +5,7 @@ import { GTF } from "@core/formats/gtf";
 import { GXT } from "@core/formats/gxt";
 import { GNF } from "@core/formats/gnf";
 import { Loader } from ".";
-import { facesToCubeTexture, mipmapsToTexture } from "../utils";
+import { facesToCubeTexture, gpuSupportsBC7, mipmapsToTexture } from "../utils";
 import { RcsModel, RcsModelIBO, RcsModelMaterial, RcsModelMesh1, RcsModelMesh5, RcsModelObject, RcsModelPart, RcsModelVBO } from "@core/formats/rcs";
 import { RcsModelPS4, RcsModelPS4Material } from "@core/formats/rcs/rcsmodel_ps4";
 import type { RcsRenderState } from "@core/formats/rcs/rcsmodel_ps3";
@@ -426,7 +426,7 @@ async function decodeTexture(world: World, filename: string): Promise<THREE.Text
   const buffer = await api.fetchFile(filename);
   let mipmaps;
   if (filename.endsWith(".gnf")) {
-    const gnf = await GNF.load(buffer);
+    const gnf = await GNF.load(buffer, gpuSupportsBC7());
     mipmaps = gnf.mipmaps;
   } else if (filename.endsWith(".gxt")) {
     mipmaps = GXT.load(buffer).mipmaps;

@@ -49,7 +49,12 @@ export class WASMInstance {
     this.object = object;
 
     this._sbrk = (object.exports.__heap_base as unknown as any).value;
-    this._pages = 0;
+    this._pages = memory.buffer.byteLength / 65536;
+  }
+
+  /** Free every allocation, so the instance can be reused. */
+  reset() {
+    this._sbrk = (this.object.exports.__heap_base as unknown as any).value;
   }
 
   allocateUint8Array(byteLength: number): WASMArray {
@@ -57,8 +62,10 @@ export class WASMInstance {
     const byteOffset = this._sbrk;
     this._sbrk += byteLength;
     const pages = Math.ceil(this._sbrk / 65536);
-    this.memory.grow(pages - this._pages);
-    this._pages = pages;
+    if (pages > this._pages) {
+      this.memory.grow(pages - this._pages);
+      this._pages = pages;
+    }
     return new WASMArray(this.memory, byteOffset, byteLength);
   }
 }

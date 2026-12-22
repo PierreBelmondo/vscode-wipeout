@@ -683,7 +683,11 @@ class Editor {
       let offset = 0;
       for (let i = 1; i < map.mipmaps.length; i++) {
         const mipmap = map.mipmaps[i];
-        const texture = new THREE.DataTexture(mipmap.data, mipmap.width, mipmap.height, THREE.RGBAFormat);
+        const texture =
+          map instanceof THREE.CompressedTexture
+            ? new THREE.CompressedTexture([mipmap], mipmap.width, mipmap.height, map.format as unknown as THREE.CompressedPixelFormat)
+            : new THREE.DataTexture(mipmap.data, mipmap.width, mipmap.height, THREE.RGBAFormat);
+        texture.minFilter = THREE.LinearFilter;
         texture.needsUpdate = true;
         const size = 1.0 / Math.pow(2, i);
         const square = new THREE.PlaneGeometry(size, size);
