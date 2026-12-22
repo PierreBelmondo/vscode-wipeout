@@ -41,7 +41,7 @@ export const EnvKey = {
   fogDensity: ["Fog.Fog Density"],
   altFogColour: ["Fog.Alternate Fog Color"],
   altFogDensity: ["Fog.Alternate Fog Density"],
-  constantAmbient: ["Lighting.Constant ambient color", "Lighting.Ambient color"],
+  constantAmbient: ["Lighting.Constant ambient color", "Lighting.Ambient color", "Lighting.Constant ambient colour"],
   sunColour: ["Lighting.Sun color"],
   // `Physical Sun direction`, NOT `Sun direction`. The files carry both, and
   // on vineta_k they nearly coincide -- (-1.8, 0.2, 1) vs (-2, 0.8, 1) -- which
@@ -56,6 +56,7 @@ export const EnvKey = {
   // direction` stays as the fallback for a file that lacks the physical key.
   sunDirection: ["Lighting.Physical Sun direction", "Lighting.Sun direction"],
   sunSpecularScale: ["Lighting.Sun specular scale"],
+  novaPrelit: ["Lighting.Nova prelit scale bias power"], // PS4: how baked light is unpacked
   prelitAmbientScale: ["Lighting.Prelit ambient colour scale", "Lighting.Prelit ambient scale"],
   // Named `bias` by the files themselves -- it is added, not an exponent.
   prelitAmbientBias: ["Lighting.Prelit ambient colour bias"],

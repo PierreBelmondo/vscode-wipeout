@@ -8,6 +8,8 @@ import { Loader } from ".";
 import { facesToCubeTexture, gpuSupportsBC7, mipmapsToTexture } from "../utils";
 import { RcsModel, RcsModelIBO, RcsModelMaterial, RcsModelMesh1, RcsModelMesh5, RcsModelObject, RcsModelPart, RcsModelVBO } from "@core/formats/rcs";
 import { RcsModelPS4, RcsModelPS4Material } from "@core/formats/rcs/rcsmodel_ps4";
+import { loadRcsAnimClip, loadRcsSkeleton, RcsCurve } from "@core/formats/rcs/rcsanim_ps4";
+import { createPS4Material, ps4Prelit } from "../materials/rcs/_ps4";
 import type { RcsRenderState } from "@core/formats/rcs/rcsmodel_ps3";
 import { World } from "../worlds";
 import { createMaterial, setEnvSettings, GENERATED_NAMES, ONLY_GENERATED_MATERIALS, resolveMaterialName } from "../materials/rcs";
@@ -203,7 +205,10 @@ class RcsMaterial {
     // pass -- when the format carries one (PS3 does; the PS4/Vita record has
     // not been decoded for it, and those fall back to the name lists).
     const renderState = (this.rcsMaterial as { renderState?: RcsRenderState }).renderState;
-    this.material = createMaterial(this.basename, textures, channelIds, streams, renderState, !(this.rcsMaterial instanceof RcsModelPS4Material));
+    this.material =
+      this.rcsMaterial instanceof RcsModelPS4Material
+        ? createPS4Material(this.basename, this.rcsMaterial, this.textureChannels, this.meshes.length > 0 && this.meshes.every((mesh) => mesh.geometry.hasAttribute("color")))
+        : createMaterial(this.basename, textures, channelIds, streams, renderState);
 
     // The authored shader constants, by uniform NAME. The channel id is the
     // hash of that name -- the same hash the shader's uniform table carries --
@@ -272,7 +277,8 @@ class RcsMaterial {
         api.log(`[water]   uniforms: ${Object.keys(u).join(",")}`);
       }
     }
-    if (this.material) applyChannelSlots(this.material, this.textureChannels);
+    // A PS4 material has filled its own slots; this declares their encoding.
+    if (this.material) applyChannelSlots(this.material, this.rcsMaterial instanceof RcsModelPS4Material ? [] : this.textureChannels);
 
     if (this.material) {
       this.world.materials[this.material.id] = this.material;
@@ -539,6 +545,26 @@ function applyEnvSettings(world: World, env: EnvSettings) {
   invalidateSceneLights();
 }
 
+/**
+ * Times and values of a uniformly sampled curve, for a Three track.
+ *
+ * The last key falls short of the duration, so continue the curve to it: a
+ * spinning node would otherwise stall for a moment on every loop.
+ */
+function keyframes(curve: RcsCurve, size: number): [number[], number[]] {
+  const count = curve.values.length / size;
+  const times = Array.from({ length: count }, (_, i) => i * curve.step);
+  const values = curve.values.slice();
+  const gap = curve.duration - times[count - 1];
+  if (count > 1 && gap > 1e-3) {
+    const last = values.slice(-size);
+    const previous = values.slice(-2 * size, -size);
+    times.push(curve.duration);
+    values.push(...last.map((v, i) => v + ((v - previous[i]) * gap) / curve.step));
+  }
+  return [times, values];
+}
+
 export class RCSModelLoader extends Loader {
   materials: RcsMaterial[] = [];
 
@@ -554,8 +580,13 @@ export class RCSModelLoader extends Loader {
       const model = RcsModelPS4.load(arrayBuffer);
       api.log(`[RCSModelLoader] PS4/Vita: ${model.shapes.length} shapes, ${model.meshes.length} meshes, ${model.materials.length} materials`);
       this.loadMaterialsPS4(world, model);
-      this.loadScenePS4(world, model);
-      await this.resolveMaterials();
+      const nodes = model.shapes.some((shape) => shape.parent_index >= 0) ? await this.loadAnimationPS4(world, filename) : new Map<number, THREE.Object3D>();
+      this.loadScenePS4(world, model, nodes);
+      const pending = [this.resolveMaterials()];
+      if (filename.slice(filename.lastIndexOf("/") + 1).toLowerCase().startsWith("track")) {
+        pending.push(this.loadEnvSettings(world, "track.envsettings"));
+      }
+      await Promise.all(pending);
     } else {
       const model = RcsModel.load(arrayBuffer);
       api.log(`[RCSModelLoader] PS3: ${model.objects.length} objects, ${model.materials.length} materials`);
@@ -694,6 +725,7 @@ export class RCSModelLoader extends Loader {
     }
     world.envSettings = env;
     applyEnvSettings(world, env);
+    ps4Prelit.value.fromArray(env.getVec3(EnvKey.novaPrelit, [2, 0, 2.5]));
     // No GUI work here. This runs INSIDE the awaited load, before app.ts has
     // called world.setupGui(), so world.gui does not exist yet: building the
     // Environment folder from here threw on `undefined.addFolder`, rejected
@@ -889,20 +921,71 @@ export class RCSModelLoader extends Loader {
           api.log(`[RCSModelLoader] skipping texture (no data prefix): "${tex.filename}" for material "${ps4Mat.name}"`);
           continue;
         }
-        // A PS4/Vita texture record carries no channel id, so every channel is
-        // registered as 0 and the slot order alone identifies it -- as it has
-        // always been on this path.
-        material.registerTexture(0, tex.filename);
+        // PS4 records carry the sampler name hash; Vita's do not (0).
+        material.registerTexture(tex.id, tex.filename);
       }
     }
     api.log(`[RCSModelLoader] ${this.materials.length} materials queued`);
   }
 
-  private loadScenePS4(world: World, model: RcsModelPS4) {
+  /**
+   * The skeleton and clip beside a PS4 model, as objects by node id.
+   *
+   * Most models have neither: their nodes are fixed, and the caller places
+   * those from the model's own matrices.
+   */
+  private async loadAnimationPS4(world: World, filename: string) {
+    const nodes = new Map<number, THREE.Object3D>();
+    const base = filename.slice(filename.lastIndexOf("/") + 1).replace(".rcsmodel", "");
+    try {
+      const objects: THREE.Object3D[] = [];
+      const skeleton = loadRcsSkeleton(await api.fetchFile(`${base}.rcsskeleton`));
+      for (const _ of skeleton) objects.push(new THREE.Group());
+      skeleton.forEach((node, i) => {
+        const object = objects[i];
+        object.name = `node_${node.id.toString(16)}`;
+        object.position.fromArray(node.position);
+        object.quaternion.fromArray(node.quaternion);
+        object.scale.fromArray(node.scale);
+        nodes.set(node.id, object);
+        if (node.parent !== i) {
+          objects[node.parent].add(object);
+          return;
+        }
+        const root = new THREE.Group();
+        root.matrixAutoUpdate = false;
+        root.matrix.fromArray(node.parentMatrix);
+        root.add(object);
+        world.scene.add(root);
+      });
+
+      for (const track of loadRcsAnimClip(await api.fetchFile(`${base}.rcsanimclip`))) {
+        const object = nodes.get(track.id);
+        if (!object) continue;
+        const tracks: THREE.KeyframeTrack[] = [];
+        if (track.position) tracks.push(new THREE.VectorKeyframeTrack(".position", ...keyframes(track.position, 3)));
+        if (track.quaternion) tracks.push(new THREE.QuaternionKeyframeTrack(".quaternion", ...keyframes(track.quaternion, 4)));
+        if (track.scale) tracks.push(new THREE.VectorKeyframeTrack(".scale", ...keyframes(track.scale, 3)));
+        if (tracks.length === 0) continue;
+        const duration = Math.max(...[track.position, track.quaternion, track.scale].map((curve) => curve?.duration ?? 0));
+        const mixer = new THREE.AnimationMixer(object);
+        const action = mixer.clipAction(new THREE.AnimationClip(object.name, duration, tracks));
+        action.play();
+        mixer.update(0);
+        world.addAction(object.name, action, mixer);
+      }
+    } catch (e) {
+      api.log(`[RCSModelLoader] ${base}: no animation: ${(e as Error).message}`);
+    }
+    return nodes;
+  }
+
+  private loadScenePS4(world: World, model: RcsModelPS4, nodes: Map<number, THREE.Object3D>) {
     let loaded = 0, skipped = 0;
     for (let i = 0; i < model.shapes.length; i++) {
       const shape = model.shapes[i];
       const mesh  = model.meshes[i];
+      if (shape.placeholder) continue;
       if (mesh.ibo.indices.length === 0 || mesh.vbo.positions.length === 0) {
         api.log(`[RCSModelLoader] skip shape[${i}] "${shape.name}": ibo=${mesh.ibo.indices.length} vbo=${mesh.vbo.positions.length}`);
         skipped++;
@@ -927,6 +1010,8 @@ export class RCSModelLoader extends Loader {
         const colors = mesh.vbo.colors.map(v => v / 255);
         geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
       }
+      if (mesh.vbo.uvs2.length) geometry.setAttribute("uv2", new THREE.Float32BufferAttribute(mesh.vbo.uvs2, 2));
+      if (mesh.vbo.prelit.length) geometry.setAttribute("prelit", new THREE.Uint8BufferAttribute(mesh.vbo.prelit, 4, true));
       geometry.setIndex(mesh.ibo.indices);
 
       const mat = new THREE.MeshStandardMaterial({
@@ -952,7 +1037,17 @@ export class RCSModelLoader extends Loader {
         }
       }
 
-      world.scene.add(threeMesh);
+      // A shape on a node has local vertices: hang it on the animated node, or
+      // place it with the model's own matrix.
+      const node = nodes.get(model.data.header.node_ids[shape.parent_index]);
+      if (!node && shape.parent_index >= 0) {
+        threeMesh.matrixAutoUpdate = false;
+        threeMesh.matrix.fromArray(shape.local_matrix.elements);
+        // The whole placement, unlike PS3's header, which is relative to an
+        // animated pivot: see RcsCompanion.
+        threeMesh.userData.worldPlacement = true;
+      }
+      (node ?? world.scene).add(threeMesh);
     }
     api.log(`[RCSModelLoader] PS4/Vita scene: ${loaded} loaded, ${skipped} skipped (shapes.length=${model.shapes.length}, meshes.length=${model.meshes.length})`);
   }

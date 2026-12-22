@@ -279,7 +279,8 @@ class RcsCompanion {
         // slider rotates). There the header position is the offset from that
         // pivot and has to stay a local offset, or the mesh swings through a
         // wildly wrong arc.
-        if (!hasAnimatedAncestor(meshRef.object)) {
+        // PS4 node matrices are always the whole placement.
+        if (object.userData.worldPlacement || !hasAnimatedAncestor(meshRef.object)) {
           meshRef.object.updateWorldMatrix(true, false);
           object.applyMatrix4(new THREE.Matrix4().copy(meshRef.object.matrixWorld).invert());
         }
@@ -406,7 +407,15 @@ export class VEXXLoader extends Loader {
     if (!world) return;
     if (!this.rcsCompanion) this.rcsCompanion = new RcsCompanion(world);
     try {
-      await this.rcsCompanion.load(await api.fetchFile(filename), filename);
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await api.fetchFile(filename);
+      } catch {
+        // PS4 tracks ship track.final.rcsmodel and no track.rcsmodel.
+        filename = filename.replace(".rcsmodel", ".final.rcsmodel");
+        buffer = await api.fetchFile(filename);
+      }
+      await this.rcsCompanion.load(buffer, filename);
     } catch (e) {
       api.log(`[rcsmodel] ${filename} failed: ${(e as Error).message}`);
     }
