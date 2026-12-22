@@ -584,7 +584,8 @@ export class RCSModelLoader extends Loader {
       this.loadScenePS4(world, model, nodes);
       const pending = [this.resolveMaterials()];
       if (filename.slice(filename.lastIndexOf("/") + 1).toLowerCase().startsWith("track")) {
-        pending.push(this.loadEnvSettings(world, "track.envsettings"));
+        // The sky reads the settings, so it follows them.
+        pending.push(this.loadEnvSettings(world, "track.envsettings").then(() => this.loadSkyPS4(world)));
       }
       await Promise.all(pending);
     } else {
@@ -699,6 +700,49 @@ export class RCSModelLoader extends Loader {
       }
       world.scene.background = cube;
       api.log(`[RCSModelLoader] sky: ${gtf.faces.length} faces ${gtf.header.width}x${gtf.header.height}`);
+    } catch (e) {
+      api.log(`[RCSModelLoader] no sky: ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * The PS4 sky: a unit cube with a texture per face, drawn around the camera
+   * behind everything else.
+   */
+  private async loadSkyPS4(world: World) {
+    if (world.userdata.ps4SkyRequested) return;
+    world.userdata.ps4SkyRequested = true;
+    try {
+      const model = RcsModelPS4.load(await api.fetchFile("skycube.rcsmodel"));
+      const brightness = world.envSettings?.getNumber(EnvKey.skyBrightness, 1) ?? 1;
+      const rotation = THREE.MathUtils.degToRad(world.envSettings?.getNumber(EnvKey.skyRotation, 0) ?? 0);
+      await Promise.all(
+        model.shapes.map(async (shape, i) => {
+          const source = model.materials[shape.material_index];
+          const map = await loadTexture(world, source.texturePaths[0]);
+          // Repeating would bleed the opposite edge into the cube's seams.
+          map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+          encodeForSlot(map, "map");
+          const { vbo, ibo } = model.meshes[i];
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute("position", new THREE.Float32BufferAttribute(vbo.positions, 3));
+          geometry.setAttribute("uv", new THREE.Float32BufferAttribute(vbo.uvs, 2));
+          geometry.setIndex(ibo.indices);
+          const material = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, depthTest: false, depthWrite: false, fog: false });
+          material.color.setScalar(brightness);
+          if (source.renderState?.blend) material.transparent = true;
+          const mesh = new THREE.Mesh(geometry, material);
+          mesh.name = `sky:${shape.name}`;
+          mesh.rotation.y = rotation;
+          mesh.scale.setScalar(100); // between the near and far planes; its size does not show
+          mesh.frustumCulled = false;
+          mesh.renderOrder = -1;
+          mesh.onBeforeRender = (_renderer, _scene, camera) => {
+            mesh.matrixWorld.copyPosition(camera.matrixWorld);
+          };
+          world.scene.add(mesh);
+        })
+      );
     } catch (e) {
       api.log(`[RCSModelLoader] no sky: ${(e as Error).message}`);
     }

@@ -56,6 +56,8 @@ export const EnvKey = {
   // direction` stays as the fallback for a file that lacks the physical key.
   sunDirection: ["Lighting.Physical Sun direction", "Lighting.Sun direction"],
   sunSpecularScale: ["Lighting.Sun specular scale"],
+  skyRotation: ["Lighting.Sky rotation"], // PS4: degrees about y
+  skyBrightness: ["Lighting.Sky brightness"],
   novaPrelit: ["Lighting.Nova prelit scale bias power"], // PS4: how baked light is unpacked
   prelitAmbientScale: ["Lighting.Prelit ambient colour scale", "Lighting.Prelit ambient scale"],
   // Named `bias` by the files themselves -- it is added, not an exponent.
