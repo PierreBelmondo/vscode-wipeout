@@ -95,8 +95,9 @@ export class GNF {
   /**
    * @param keepBC7 leave BC7 levels as (untiled) blocks, for a GPU that samples
    * them itself. Decoding them here is most of a track's load time.
+   * @param slice which face of a cubemap, or layer of an array, to read
    */
-  static async load(buffer: ArrayBuffer, keepBC7 = false): Promise<GNF> {
+  static async load(buffer: ArrayBuffer, keepBC7 = false, slice = 0): Promise<GNF> {
     const ret = new GNF();
     ret.range = new BufferRange(buffer);
 
@@ -104,12 +105,12 @@ export class GNF {
     if (ret.header.texture_count > 0) ret.textures.push(GNMTexture.load(ret.range.slice(0x10)));
 
     const dataRange = ret.range.slice(ret.header.data_offset);
-    if (ret.textures.length > 0) await ret.loadMipmaps(ret.textures[0], dataRange, keepBC7);
+    if (ret.textures.length > 0) await ret.loadMipmaps(ret.textures[0], dataRange, keepBC7, slice);
     return ret;
   }
 
   /**
-   * Decode every mip level of the first slice (face 0 of a cubemap).
+   * Decode every mip level of one slice.
    *
    * Levels follow one another, each holding all of its slices: a cubemap's
    * 6 faces, an array's layers, padded to a power of two when the texture is
@@ -117,7 +118,7 @@ export class GNF {
    * uses the descriptor's pitch; a pow2-padded texture pads each level's
    * size up to a power of two and crops it back.
    */
-  async loadMipmaps(texture: GNMTexture, dataRange: BufferRange, keepBC7 = false) {
+  async loadMipmaps(texture: GNMTexture, dataRange: BufferRange, keepBC7 = false, slice = 0) {
     this.mipmaps = [];
 
     const format = FORMATS.get(texture.dataFormat);
@@ -145,7 +146,8 @@ export class GNF {
       const pitchElements = Math.ceil(pitch / elementSize);
       const surfaceSize = tiledSize(Math.ceil(paddedHeight / elementSize), pitchElements, format.bytes);
 
-      const tiled = dataRange.getUint8Array(dataOffset, Math.min(surfaceSize, dataRange.size - dataOffset));
+      const sliceOffset = dataOffset + slice * surfaceSize;
+      const tiled = dataRange.getUint8Array(sliceOffset, Math.min(surfaceSize, dataRange.size - sliceOffset));
       const linear = detile(tiled, elementsX, elementsY, pitchElements, format.bytes);
 
       dataOffset += surfaceSize * slices;

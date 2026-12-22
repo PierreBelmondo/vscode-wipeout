@@ -9,7 +9,7 @@ import { facesToCubeTexture, gpuSupportsBC7, mipmapsToTexture } from "../utils";
 import { RcsModel, RcsModelIBO, RcsModelMaterial, RcsModelMesh1, RcsModelMesh5, RcsModelObject, RcsModelPart, RcsModelVBO } from "@core/formats/rcs";
 import { RcsModelPS4, RcsModelPS4Material } from "@core/formats/rcs/rcsmodel_ps4";
 import { loadRcsAnimClip, loadRcsSkeleton, RcsCurve } from "@core/formats/rcs/rcsanim_ps4";
-import { createPS4Material, ps4Prelit } from "../materials/rcs/_ps4";
+import { createPS4Material, ps4Prelit, ps4Reflection } from "../materials/rcs/_ps4";
 import type { RcsRenderState } from "@core/formats/rcs/rcsmodel_ps3";
 import { World } from "../worlds";
 import { createMaterial, setEnvSettings, GENERATED_NAMES, ONLY_GENERATED_MATERIALS, resolveMaterialName } from "../materials/rcs";
@@ -112,6 +112,8 @@ class RcsMaterial {
   meshes: THREE.Mesh[] = [];
   textureChannels: TextureChannel[] = [];
   material?: THREE.Material;
+  /** PS4: the shader samples the track's reflection cube. */
+  reflective = false;
 
   constructor(world: World, material: RcsModelMaterial | RcsModelPS4Material) {
     this.world = world;
@@ -132,6 +134,7 @@ class RcsMaterial {
    * never arrived held finish() hostage forever.
    */
   async resolve() {
+    const reflective = this.rcsMaterial instanceof RcsModelPS4Material && this.rcsMaterial.renderState ? samplesReflection(this.rcsMaterial.rcsmaterialPath) : false;
     await Promise.all(
       this.textureChannels.map(async (channel) => {
         if (channel.filename === "") return;
@@ -142,6 +145,7 @@ class RcsMaterial {
         }
       })
     );
+    this.reflective = await reflective;
     this.finish();
   }
 
@@ -207,7 +211,7 @@ class RcsMaterial {
     const renderState = (this.rcsMaterial as { renderState?: RcsRenderState }).renderState;
     this.material =
       this.rcsMaterial instanceof RcsModelPS4Material
-        ? createPS4Material(this.basename, this.rcsMaterial, this.textureChannels, this.meshes.length > 0 && this.meshes.every((mesh) => mesh.geometry.hasAttribute("color")))
+        ? createPS4Material(this.basename, this.rcsMaterial, this.textureChannels, this.meshes.length > 0 && this.meshes.every((mesh) => mesh.geometry.hasAttribute("color")), this.reflective)
         : createMaterial(this.basename, textures, channelIds, streams, renderState);
 
     // The authored shader constants, by uniform NAME. The channel id is the
@@ -428,6 +432,22 @@ async function loadTexture(world: World, filename: string): Promise<THREE.Textur
 /** In-flight and finished textures, keyed by filename, per world. */
 const texturePools = new WeakMap<World, Map<string, Promise<THREE.Texture>>>();
 
+/** Shader files already asked about, by path. */
+const reflectionSamplers = new Map<string, Promise<boolean>>();
+
+/** Whether a PS4 .rcsmaterial samples the reflection cube: it names its samplers in plain text. */
+function samplesReflection(path: string): Promise<boolean> {
+  let promise = reflectionSamplers.get(path);
+  if (!promise) {
+    promise = api.fetchFile(path).then(
+      (buffer) => new TextDecoder("latin1").decode(buffer).includes("cubeReflectionTex"),
+      () => false
+    );
+    reflectionSamplers.set(path, promise);
+  }
+  return promise;
+}
+
 async function decodeTexture(world: World, filename: string): Promise<THREE.Texture> {
   const buffer = await api.fetchFile(filename);
   let mipmaps;
@@ -585,7 +605,7 @@ export class RCSModelLoader extends Loader {
       const pending = [this.resolveMaterials()];
       if (filename.slice(filename.lastIndexOf("/") + 1).toLowerCase().startsWith("track")) {
         // The sky reads the settings, so it follows them.
-        pending.push(this.loadEnvSettings(world, "track.envsettings").then(() => this.loadSkyPS4(world)));
+        pending.push(this.loadEnvSettings(world, "track.envsettings").then(() => this.loadSkyPS4(world)), this.loadReflectionPS4());
       }
       await Promise.all(pending);
     } else {
@@ -706,6 +726,23 @@ export class RCSModelLoader extends Loader {
   }
 
   /**
+   * What a PS4 track's glass and water reflect. skyCube.gnf holds the scene
+   * four times, each blurrier, for rougher surfaces; this takes the sharp one.
+   */
+  private async loadReflectionPS4() {
+    try {
+      const buffer = await api.fetchFile("skyCube.gnf");
+      const faces = await Promise.all([0, 1, 2, 3, 4, 5].map((face) => GNF.load(buffer, gpuSupportsBC7(), face)));
+      const cube = facesToCubeTexture(faces.map((gnf) => gnf.mipmaps));
+      if (!cube) return;
+      cube.encoding = THREE.sRGBEncoding;
+      ps4Reflection.cube.value = cube;
+    } catch (e) {
+      api.log(`[RCSModelLoader] no reflections: ${(e as Error).message}`);
+    }
+  }
+
+  /**
    * The PS4 sky: a unit cube with a texture per face, drawn around the camera
    * behind everything else.
    */
@@ -716,6 +753,7 @@ export class RCSModelLoader extends Loader {
       const model = RcsModelPS4.load(await api.fetchFile("skycube.rcsmodel"));
       const brightness = world.envSettings?.getNumber(EnvKey.skyBrightness, 1) ?? 1;
       const rotation = THREE.MathUtils.degToRad(world.envSettings?.getNumber(EnvKey.skyRotation, 0) ?? 0);
+      ps4Reflection.rotation.value.set(Math.cos(rotation), Math.sin(rotation));
       await Promise.all(
         model.shapes.map(async (shape, i) => {
           const source = model.materials[shape.material_index];

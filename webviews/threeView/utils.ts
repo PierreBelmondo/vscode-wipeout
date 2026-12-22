@@ -43,6 +43,19 @@ export function generateMissingMipmaps(mipmaps: Mipmaps) {
 export function facesToCubeTexture(faces: Mipmaps[]): THREE.CubeTexture | undefined {
   if (faces.length !== 6) return undefined;
 
+  if (faces[0][0]?.type === "BC7") {
+    // Three's compressed cube: plain faces with their own chain, and the flag on
+    // the texture as well, or it allocates a single level and reads black.
+    const images = faces.map((face) => ({ isCompressedTexture: true, width: face[0].width, height: face[0].height, mipmaps: face }));
+    const cube = new THREE.CubeTexture(images as unknown as HTMLImageElement[]);
+    (cube as unknown as { isCompressedTexture: boolean }).isCompressedTexture = true;
+    cube.format = THREE.RGBA_BPTC_Format as unknown as THREE.PixelFormat;
+    cube.minFilter = THREE.LinearMipmapLinearFilter;
+    cube.generateMipmaps = false;
+    cube.needsUpdate = true;
+    return cube;
+  }
+
   const images: THREE.DataTexture[] = [];
   for (const face of faces) {
     const level = face[0];
