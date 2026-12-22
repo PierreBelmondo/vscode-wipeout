@@ -222,13 +222,13 @@ function dumpDataTables(dh: RcsModelPS4DataHeader, dataRange: BufferRange) {
   out.br();
 
   // Shape hash table
-  out.h2(`Shape hashes (${dh.shape_hashes.length}) @ +0x${hex32(dh.hash_table2_offset)}`);
+  out.h2(`Node ids (${dh.node_ids.length}) @ +0x${hex32(dh.hash_table2_offset)}`);
   out.push();
-  for (let i = 0; i < dh.shape_hashes.length; i++) {
+  for (let i = 0; i < dh.node_ids.length; i++) {
     if (gShowHex) {
-      hexRowR(r, dh.hash_table2_offset + i * 4, 4, `shape_hash[${i}] = 0x${hex32(dh.shape_hashes[i])}`);
+      hexRowR(r, dh.hash_table2_offset + i * 4, 4, `node_id[${i}] = 0x${hex32(dh.node_ids[i])}`);
     } else {
-      out.log(`[${i}] 0x${hex32(dh.shape_hashes[i])}`);
+      out.log(`[${i}] 0x${hex32(dh.node_ids[i])}`);
     }
   }
   out.pop();

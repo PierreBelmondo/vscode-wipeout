@@ -55,7 +55,11 @@ const VTXELEM_VERTEX_COLOUR1 = 0x7493d450; // "VertexColour1"
 const VTXELEM_UV1            = 0x427214fc; // "Uv1"
 const VTXELEM_VERTEX_COLOUR2 = 0xed9a85ea; // "VertexColour2"
 const VTXELEM_UV2            = 0xdb7b4546; // "Uv2"
-const VTXELEM_UV_UNKNOWN     = 0x7a3f521c; // unknown name, UV element (f16×2/f32×2)
+const VTXELEM_UV_UNKNOWN     = 0x7a3f521c; // "uv1"
+const VTXELEM_MAP1           = 0x2003d7e6; // "map1" (PS4)
+const VTXELEM_LIGHTMAP_UV    = 0x26a7b665; // "lightmapUV" (PS4)
+const VTXELEM_PRELIT         = 0x1aaf7631; // "NOVAColor": baked vertex light, where there is no lightmap
+const VTXELEM_WORLD_UV       = 0xe4ecb2f9; // "worlduv": Zone-mode world coordinates, not a texture UV
 
 /**
  * Parsed vertex element from the vtxdef table.
@@ -85,6 +89,7 @@ const VTXFMT_I8x4T = 0x45; // 4 bytes (tangent)
 const VTXFMT_U8x4  = 0x44; // 4 bytes (colour)
 const VTXFMT_F16x2 = 0x28; // 4 bytes (UV half-float)
 const VTXFMT_F32x2 = 0x29; // 8 bytes (UV full-float)
+const VTXFMT_PS4_F32x2 = 0x20; // 8 bytes (UV full-float, PS4; its f16×2 is 0x21)
 const VTXFMT_F32x4 = 0x49; // 16 bytes
 
 /**
@@ -250,10 +255,10 @@ export class RcsModelPS4DataHeader {
   node_count_hi        = 0; // +0x12 u16
   field14              = 0; // +0x14
   hash_table1_offset   = 0; // node hashes (node_count × u32)
-  hash_table2_offset   = 0; // shape hashes (hash2_count × u32)
+  hash_table2_offset   = 0; // node ids (node_count × u32)
   transforms_offset    = 0; // transform matrices (node_count × 64 bytes)
   shape_count          = 0; // number of shape/geo nodes
-  hash2_count          = 0; // entries in hash table 2
+  hash2_count          = 0; // submeshes over all shapes
   shape_table_offset   = 0; // shape pointer table
   field30              = 0;
   field3c              = 0;
@@ -262,7 +267,7 @@ export class RcsModelPS4DataHeader {
 
   // Parsed sub-structures
   node_hashes:  number[] = [];   // hash table 1
-  shape_hashes: number[] = [];   // hash table 2
+  node_ids:     number[] = [];   // hash table 2
   transforms:   RcsModelPS4Matrix[] = [];
   shape_ptrs:   number[] = [];   // offsets to node entries
 
@@ -312,10 +317,10 @@ export class RcsModelPS4DataHeader {
       ret.node_hashes.push(range.getUint32(ret.hash_table1_offset + i * 4));
     }
 
-    // Parse hash table 2 (shape hashes)
+    // Parse hash table 2 (node ids: what an .rcsskeleton names its nodes by)
     if (ret.hash_table2_offset > 0) {
-      for (let i = 0; i < ret.hash2_count; i++) {
-        ret.shape_hashes.push(range.getUint32(ret.hash_table2_offset + i * 4));
+      for (let i = 0; i < nodeCount; i++) {
+        ret.node_ids.push(range.getUint32(ret.hash_table2_offset + i * 4));
       }
     }
 
@@ -392,9 +397,9 @@ export class RcsModelPS4GeometrySection extends RcsModelPS4DataSection {
     return ret;
   }
 
-  parseGeometry(geoMetas: GeoMeta[], isVita: boolean) {
+  parseGeometry(geoMetas: GeoMeta[], isVita: boolean, transforms: RcsModelPS4Matrix[]) {
     console.log(`rcsmodel: parseGeometry geoMetas=${geoMetas.length} sec2Size=${this.range.size}`);
-    buildGeometry(this, this.range, geoMetas, isVita);
+    buildGeometry(this, this.range, geoMetas, isVita, transforms);
     console.log(`rcsmodel: after buildGeometry shapes=${this.shapes.length} meshes=${this.meshes.length}`);
   }
 }
@@ -432,7 +437,7 @@ export class RcsModelPS4Data {
     const sg  = ret.sceneGraph;
     const geo = ret.geometry;
     if (sg && geo) {
-      geo.parseGeometry(sg.geoMetas, isVita);
+      geo.parseGeometry(sg.geoMetas, isVita, ret.header.transforms);
     }
 
     return ret;
@@ -474,6 +479,8 @@ export class RcsModelPS4ShapeNode {
   externalId     = 0;
   local_matrix   = RcsModelPS4Matrix.identity();
   parent_index   = -1;
+  /** Marks where the game puts a crowd member; not meant to be drawn. */
+  placeholder    = false;
   index_count    = 0;
   vert_count     = 0;
   submesh_count  = 0;
@@ -491,6 +498,12 @@ export class RcsModelPS4Material {
   rcsmaterialPath = "";
   name            = "";
   texturePaths: string[] = [];
+  /** Sampler name hash (rcsHash) per texture, parallel to texturePaths; 0 on Vita. */
+  textureIds: number[] = [];
+  /** Shader constants by name hash (PS4). */
+  constants = new Map<number, number[]>();
+  /** Decoded PS4 state byte; undefined on Vita, whose record is not decoded. */
+  renderState?: { blend: boolean; additive: boolean; alphaTest: boolean; depthWrite: boolean };
 
   /** Compatibility with RcsModelMaterial — same as hash */
   get id(): number { return this.hash; }
@@ -500,7 +513,7 @@ export class RcsModelPS4Material {
 
   /** Compatibility with RcsModelMaterial — texture list */
   get textures(): RcsModelPS4Texture[] {
-    return this.texturePaths.map(p => new RcsModelPS4Texture(p));
+    return this.texturePaths.map((p, i) => new RcsModelPS4Texture(p, this.textureIds[i] ?? 0));
   }
 
   static load(section: BufferRange, offset: number, isVita: boolean): RcsModelPS4Material {
@@ -526,17 +539,38 @@ export class RcsModelPS4Material {
       ret.hash = section.getUint32(offset + 0x00);
       ret.rcsmaterialPath = section.getCString(section.getUint32(offset + 0x08));
       ret.name = section.getCString(section.getUint32(offset + 0x30));
+      // State bits, read off which materials set them: glass, foliage and
+      // fences, halos. Bit 6 with blend and no depth write is only ever on
+      // glows (emissive_bloom, *_halo, muzzleflash), which add.
+      const state = section.getUint8(offset + 0x22);
+      ret.renderState = {
+        blend: (state & 0x01) !== 0,
+        additive: (state & 0x45) === 0x41,
+        alphaTest: (state & 0x02) !== 0,
+        depthWrite: (state & 0x04) !== 0,
+      };
       // +0x3c/+0x40 is a float array; the param list is +0x48/+0x50. Param
       // entries are 0x28 bytes: hash, type (0x1 or 0x12), value at +0x18,
-      // which is a path pointer for textures.
+      // which is a path pointer for textures. The hash is the sampler name's
+      // rcsHash (Texture1, lightmap, ...), the same id PS3 channels carry.
       const paramCount = section.getUint32(offset + 0x48);
       const paramListPtr = section.getUint32(offset + 0x50);
       for (let t = 0; t < paramCount; t++) {
         const paramEntry = paramListPtr + t * 0x28;
+        if (section.getUint32(paramEntry + 0x04) === 0x1) {
+          // Constant: +0x10 points into the float array, +0x1a is its size.
+          const values = section.getUint32(paramEntry + 0x10);
+          const size = section.getUint16(paramEntry + 0x1a);
+          ret.constants.set(section.getUint32(paramEntry), Array.from({ length: size }, (_, i) => section.getFloat32(values + i * 4)));
+          continue;
+        }
         const pathPtr = section.getUint32(paramEntry + 0x18);
         if (pathPtr > 0 && pathPtr < section.size) {
           const path = section.getCString(pathPtr);
-          if (path.endsWith(".gnf")) ret.texturePaths.push(path);
+          if (path.endsWith(".gnf")) {
+            ret.texturePaths.push(path);
+            ret.textureIds.push(section.getUint32(paramEntry));
+          }
         }
       }
     }
@@ -551,8 +585,10 @@ export class RcsModelPS4Material {
 
 export class RcsModelPS4Texture {
   filename: string;
-  constructor(filename: string) {
+  id: number;
+  constructor(filename: string, id: number) {
     this.filename = filename;
+    this.id = id;
   }
 }
 
@@ -569,6 +605,10 @@ export class RcsModelPS4VBO {
   normals:   number[] = [];
   colors:    number[] = [];
   uvs:       number[] = [];
+  /** Lightmap UV, when the mesh has one. */
+  uvs2:      number[] = [];
+  /** Baked lighting (rgba8), on meshes that have no lightmap. */
+  prelit:    number[] = [];
 }
 
 export class RcsModelPS4Mesh {
@@ -590,6 +630,8 @@ interface GeoMeta {
   ibo_sec2_off:   number;
   vbo_sec2_off:   number;
   material_index: number;
+  node_index:     number; // -1: vertices are already in world space
+  placeholder:    boolean;
   vtxdef:         VtxDef | null;
 }
 
@@ -692,64 +734,22 @@ function parseSceneGraph(sec1: BufferRange, isVita: boolean, shapePtrs: number[]
     const externalId = sec1.getUint32(ptr + 0x04);
     const name = sec1.getCString(ptr + NAME_OFF);
 
-    if (isVita) {
-      // Vita: iterate the submesh pointer list at ptr+0x1c.
-      // Each submesh record has: +0x00 material_index, +0x08 sentinel(0xFFFFFFFF 0x00000000),
-      // then geometry fields at sentinel-relative offsets.
-      const subListPtr = sec1.getUint32(ptr + 0x1c);
-      if (subListPtr === 0 || subListPtr + 4 > sec1.size) continue;
+    // Every submesh is its own mesh with its own material: a track piece is
+    // wall, floor, kerb and chevrons in one shape. Vita and PS4 differ only in
+    // pointer width.
+    const subCount   = sec1.getUint32(ptr + (isVita ? 0x14 : 0x20));
+    const subListPtr = sec1.getUint32(ptr + (isVita ? 0x1c : 0x28));
+    if (subListPtr === 0) continue;
+    const node = sec1.getUint16(ptr + 0x08);
+    const node_index = node === 0xffff ? -1 : node;
+    // A stand-in (all named crowdentity) the game swaps for a crowd rig.
+    const placeholder = !isVita && sec1.getUint16(ptr + 0x0a) === 0x401;
 
-      // Read submesh count from ptr+0x14
-      const subCount = sec1.getUint32(ptr + 0x14);
-      const maxSubs = (subCount > 0 && subCount < 256) ? subCount : 64;
-
-      for (let si = 0; si < maxSubs; si++) {
-        const subPtrAddr = subListPtr + si * 4;
-        if (subPtrAddr + 4 > sec1.size) break;
-
-        const subPtr = sec1.getUint32(subPtrAddr);
-        if (subPtr === 0 || subPtr + 0x40 > sec1.size) break;
-        // Stop if pointer looks invalid (not in sec1 range)
-        if (subPtr < 0x100) break;
-
-        // Verify sentinel at subPtr+0x08
-        if (sec1.getUint32(subPtr + 0x08) !== 0xffffffff || sec1.getUint32(subPtr + 0x0c) !== 0x00000000) break;
-
-        const sentinel = subPtr + 0x08;
-        const matIdx = sec1.getUint32(subPtr);
-
-        const index_count   = sec1.getUint32(sentinel + F_IDX);
-        const vert_count    = sec1.getUint32(sentinel + F_VRT);
-        const submesh_count = sec1.getUint32(sentinel + F_SUB);
-        const ibo_sec2_off  = sec1.getUint32(sentinel + F_IBO);
-        const vbo_sec2_off  = sec1.getUint32(sentinel + F_VBO);
-
-        if (index_count === 0 || vert_count === 0) continue;
-
-        let vtxdef: VtxDef | null = null;
-        const vtxdefPtr = sec1.getUint32(sentinel + 0x38);
-        if (vtxdefPtr > 0 && vtxdefPtr + 8 <= sec1.size) {
-          vtxdef = VtxDef.load(sec1, vtxdefPtr);
-        }
-
-        candidates.push({
-          sentinel, name: si === 0 ? name : `${name}[${si}]`, externalId,
-          index_count, vert_count, submesh_count,
-          ibo_sec2_off, vbo_sec2_off,
-          material_index: matIdx < 0x10000 ? matIdx : -1,
-          vtxdef,
-        });
-      }
-    } else {
-      // PS4: single sentinel scan (unchanged)
-      let sentinel = -1;
-      for (let off = ptr + NAME_OFF; off < sec1.size - 8; off += 4) {
-        if (sec1.getUint32(off) === 0xffffffff && sec1.getUint32(off + 4) === 0x00000000) {
-          sentinel = off;
-          break;
-        }
-      }
-      if (sentinel < 0) continue;
+    for (let si = 0; si < subCount; si++) {
+      // Submesh record: +0x00 material index, then the 0xFFFFFFFF sentinel the
+      // geometry fields are relative to.
+      const subPtr   = sec1.getUint32(subListPtr + si * (isVita ? 4 : 8));
+      const sentinel = subPtr + (isVita ? 0x08 : 0x10);
 
       const index_count   = sec1.getUint32(sentinel + F_IDX);
       const vert_count    = sec1.getUint32(sentinel + F_VRT);
@@ -759,13 +759,16 @@ function parseSceneGraph(sec1: BufferRange, isVita: boolean, shapePtrs: number[]
 
       if (index_count === 0 || vert_count === 0) continue;
 
-      let matIdx = -1;
-      if (sentinel >= 0x10) {
-        const v = sec1.getUint32(sentinel - 0x10);
-        if (v < 0x100) matIdx = v;
-      }
+      // PS4 goes through a stream list, whose first entry is the vtxdef.
+      const vtxdefPtr = isVita ? sec1.getUint32(sentinel + 0x38) : sec1.getUint32(sec1.getUint32(sentinel + 0x30));
 
-      candidates.push({ sentinel, name, externalId, index_count, vert_count, submesh_count, ibo_sec2_off, vbo_sec2_off, material_index: matIdx, vtxdef: null });
+      candidates.push({
+        sentinel, name: si === 0 ? name : `${name}[${si}]`, externalId,
+        index_count, vert_count, submesh_count,
+        ibo_sec2_off, vbo_sec2_off,
+        material_index: sec1.getUint32(subPtr), node_index, placeholder,
+        vtxdef: vtxdefPtr > 0 ? VtxDef.load(sec1, vtxdefPtr) : null,
+      });
     }
   }
 
@@ -781,6 +784,7 @@ function buildGeometry(
   sec2: BufferRange,
   candidates: GeoMeta[],
   isVita: boolean,
+  transforms: RcsModelPS4Matrix[],
 ): void {
   candidates.sort((a, b) => a.ibo_sec2_off - b.ibo_sec2_off);
 
@@ -855,8 +859,9 @@ function buildGeometry(
     const shape          = new RcsModelPS4ShapeNode();
     shape.name           = c.name;
     shape.externalId     = c.externalId;
-    shape.local_matrix   = RcsModelPS4Matrix.identity();
-    shape.parent_index   = -1;
+    shape.local_matrix   = transforms[c.node_index] ?? RcsModelPS4Matrix.identity();
+    shape.parent_index   = c.node_index;
+    shape.placeholder    = c.placeholder;
     shape.index_count    = c.index_count;
     shape.vert_count     = c.vert_count;
     shape.submesh_count  = c.submesh_count;
@@ -867,11 +872,20 @@ function buildGeometry(
 
     // Pre-resolve vtxdef element offsets outside the vertex loop
     const nrmEl = c.vtxdef?.find(VTXELEM_NORMAL) ?? null;
-    const uvEl  = c.vtxdef ? (c.vtxdef.find(VTXELEM_UV1) ?? c.vtxdef.find(VTXELEM_UV2) ?? c.vtxdef.find(VTXELEM_UV_UNKNOWN)) : null;
+    const uvEl  = c.vtxdef ? (c.vtxdef.find(VTXELEM_UV1) ?? c.vtxdef.find(VTXELEM_UV2) ?? c.vtxdef.find(VTXELEM_UV_UNKNOWN) ?? c.vtxdef.find(VTXELEM_MAP1) ?? c.vtxdef.find(VTXELEM_WORLD_UV)) : null;
     const colEl = c.vtxdef?.find(VTXELEM_VERTEX_COLOUR1) ?? null;
+
+    const uv2El = c.vtxdef?.find(VTXELEM_LIGHTMAP_UV) ?? null;
+    const preEl = c.vtxdef?.find(VTXELEM_PRELIT) ?? null;
 
     for (let i = 0; i < c.vert_count; i++) {
       const base = vboSec2Off + i * stride;
+      if (uv2El) {
+        const o = base + uv2El.offset;
+        if (uv2El.format === VTXFMT_PS4_F32x2) vbo.uvs2.push(sec2.getFloat32(o), sec2.getFloat32(o + 4));
+        else vbo.uvs2.push(sec2.getFloat16(o), sec2.getFloat16(o + 2));
+      }
+      if (preEl) for (let k = 0; k < 4; k++) vbo.prelit.push(sec2.getUint8(base + preEl.offset + k));
       vbo.positions.push(
         sec2.getFloat32(base + 0x00),
         sec2.getFloat32(base + 0x04),
@@ -885,11 +899,11 @@ function buildGeometry(
         sec2.getInt8(base + nrmOff + 2) / 127,
       );
 
-      if (isVita && c.vtxdef) {
+      if (c.vtxdef) {
         // vtxdef-driven parsing
 
         if (uvEl) {
-          if (uvEl.format === VTXFMT_F32x2) {
+          if (uvEl.format === VTXFMT_F32x2 || uvEl.format === VTXFMT_PS4_F32x2) {
             vbo.uvs.push(sec2.getFloat32(base + uvEl.offset), sec2.getFloat32(base + uvEl.offset + 4));
           } else {
             vbo.uvs.push(sec2.getFloat16(base + uvEl.offset), sec2.getFloat16(base + uvEl.offset + 2));
